@@ -8,8 +8,7 @@ import (
 
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/config"
-	"github.com/foomo/dockprox/pkg/match"
-	"github.com/foomo/dockprox/pkg/upstream"
+	"github.com/foomo/dockprox/pkg/supervisor"
 )
 
 // socksReply opens a SOCKS5 CONNECT to host:443 through addr and returns
@@ -67,17 +66,14 @@ func TestTunnelListeners_PinnedAndRuleRouted(t *testing.T) {
 		},
 	}
 
-	reg, err := upstream.NewRegistry(cfg)
+	routes, pool, err := supervisor.Build(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	m, err := match.New([]match.Rule{{Pattern: "*.routed.test", Upstream: "fwd"}}, map[string]struct{}{"fwd": {}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = pool.Close() })
 
-	srvs, err := tunnelListeners(t.Context(), cfg, reg, m, log.New(io.Discard))
+	srvs, err := tunnelListeners(t.Context(), cfg, pool, routes, log.New(io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

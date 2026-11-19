@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/charmbracelet/log"
-	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 )
@@ -15,10 +14,8 @@ import (
 type Options struct {
 	// Listen is the address the server binds to (e.g. "127.0.0.1:8888").
 	Listen string
-	// Matcher maps hosts to upstream names.
-	Matcher *match.Matcher
-	// Registry resolves upstream names to Dialers.
-	Registry *upstream.Registry
+	// Router picks the Dialer for each request's host. Required.
+	Router upstream.Router
 	// Logger receives structured log lines. Required.
 	Logger *log.Logger
 }
@@ -40,12 +37,8 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 		return nil, errors.New("logger required")
 	}
 
-	if opts.Matcher == nil {
-		return nil, errors.New("matcher required")
-	}
-
-	if opts.Registry == nil {
-		return nil, errors.New("registry required")
+	if opts.Router == nil {
+		return nil, errors.New("router required")
 	}
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", opts.Listen)

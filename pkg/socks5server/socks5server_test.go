@@ -17,6 +17,7 @@ import (
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/socks5server"
+	"github.com/foomo/dockprox/pkg/supervisor"
 	"github.com/foomo/dockprox/pkg/upstream"
 )
 
@@ -27,33 +28,19 @@ func setup(t *testing.T, cfg *config.Config) (string, func()) {
 		t.Fatal(err)
 	}
 
-	reg, err := upstream.NewRegistry(cfg)
+	routes, pool, err := supervisor.Build(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	known := map[string]struct{}{}
-	for n := range cfg.Upstreams {
-		known[n] = struct{}{}
-	}
-
-	rules := make([]match.Rule, 0, len(cfg.Rules))
-	for _, r := range cfg.Rules {
-		rules = append(rules, match.Rule{Pattern: r.Match, Upstream: r.Upstream})
-	}
-
-	m, err := match.New(rules, known)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = pool.Close() })
 
 	ctx, cancel := context.WithCancel(context.Background())
 
 	srv, err := socks5server.NewServer(ctx, socks5server.Options{
-		Listen:   "127.0.0.1:0",
-		Matcher:  m,
-		Registry: reg,
-		Logger:   log.New(io.Discard),
+		Listen: "127.0.0.1:0",
+		Router: routes,
+		Logger: log.New(io.Discard),
 	})
 	if err != nil {
 		cancel()
@@ -305,12 +292,71 @@ func TestSocks5Server_FixedDialer(t *testing.T) {
 	}
 }
 
-func TestNewServer_RequiresMatcherWithoutDialer(t *testing.T) {
+func TestNewServer_RequiresRouterWithoutDialer(t *testing.T) {
 	_, err := socks5server.NewServer(t.Context(), socks5server.Options{
 		Listen: "127.0.0.1:0",
 		Logger: log.New(io.Discard),
 	})
-	if err == nil || !strings.Contains(err.Error(), "matcher") {
-		t.Fatalf("err=%v want substring %q", err, "matcher")
+	if err == nil || !strings.Contains(err.Error(), "router") {
+		t.Fatalf("err=%v want substring %q", err, "router")
+	}
+}
+
+// TestSocks5Server_RoutesSwap checks that a Routes swap between two
+// CONNECTs routes the second one by the new rules.
+func TestSocks5Server_RoutesSwap(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer backend.Close()
+
+	first := &countingDialer{backend: backend.Listener.Addr().String()}
+	second := &countingDialer{backend: backend.Listener.Addr().String()}
+
+	routes := &supervisor.Routes{}
+	store := func(d upstream.Dialer) {
+		m, err := match.New([]match.Rule{{Pattern: "*.swap.test", Upstream: "u"}}, map[string]struct{}{"u": {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		routes.Store(m, upstream.NewRegistryFrom(map[string]upstream.Dialer{"u": d}))
+	}
+
+	store(first)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	srv, err := socks5server.NewServer(ctx, socks5server.Options{
+		Listen: "127.0.0.1:0", Router: routes, Logger: log.New(io.Discard),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	go func() { _ = srv.Serve(ctx) }()
+
+	request := func() {
+		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", srv.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+
+		handshakeNoAuth(t, c)
+
+		if reply := connect(t, c, "a.swap.test", 443); reply != 0x00 {
+			t.Fatalf("connect reply=%d, want 0x00", reply)
+		}
+	}
+
+	request()
+	store(second)
+	request()
+
+	if first.count() != 1 || second.count() != 1 {
+		t.Fatalf("dials: first=%d second=%d, want 1 and 1", first.count(), second.count())
 	}
 }

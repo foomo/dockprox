@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/charmbracelet/log"
-	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 )
@@ -15,13 +14,12 @@ import (
 type Options struct {
 	// Listen is the address the server binds to (e.g. "127.0.0.1:1080").
 	Listen string
-	// Matcher maps hosts to upstream names.
-	Matcher *match.Matcher
-	// Registry resolves upstream names to Dialers.
-	Registry *upstream.Registry
+	// Router picks the Dialer for each requested host. Required without
+	// Dialer.
+	Router upstream.Router
 	// Dialer, when set, handles every connection regardless of host. This
-	// is the per-tunnel listener mode; Matcher and Registry are then
-	// unused and may be nil.
+	// is the per-tunnel listener mode; Router is then unused and may be
+	// nil.
 	Dialer upstream.Dialer
 	// Logger receives structured log lines. Required.
 	Logger *log.Logger
@@ -44,14 +42,8 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 		return nil, errors.New("logger required")
 	}
 
-	if opts.Dialer == nil {
-		if opts.Matcher == nil {
-			return nil, errors.New("matcher required")
-		}
-
-		if opts.Registry == nil {
-			return nil, errors.New("registry required")
-		}
+	if opts.Dialer == nil && opts.Router == nil {
+		return nil, errors.New("dialer or router required")
 	}
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", opts.Listen)
@@ -122,11 +114,5 @@ func (s *Server) pick(host string) upstream.Dialer {
 		return s.opts.Dialer
 	}
 
-	if r, ok := s.opts.Matcher.First(host); ok {
-		if d, ok := s.opts.Registry.Get(r.Upstream); ok {
-			return d
-		}
-	}
-
-	return s.opts.Registry.Direct()
+	return s.opts.Router.Route(host)
 }

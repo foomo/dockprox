@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/proxy"
+	"github.com/foomo/dockprox/pkg/supervisor"
 	"github.com/foomo/dockprox/pkg/upstream"
 )
 
@@ -26,33 +28,19 @@ func setup(t *testing.T, cfg *config.Config) (string, func()) {
 		t.Fatal(err)
 	}
 
-	reg, err := upstream.NewRegistry(cfg)
+	routes, pool, err := supervisor.Build(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	known := map[string]struct{}{}
-	for n := range cfg.Upstreams {
-		known[n] = struct{}{}
-	}
-
-	rules := make([]match.Rule, 0, len(cfg.Rules))
-	for _, r := range cfg.Rules {
-		rules = append(rules, match.Rule{Pattern: r.Match, Upstream: r.Upstream})
-	}
-
-	m, err := match.New(rules, known)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = pool.Close() })
 
 	ctx, cancel := context.WithCancel(context.Background())
 
 	srv, err := proxy.NewServer(ctx, proxy.Options{
-		Listen:   "127.0.0.1:0",
-		Matcher:  m,
-		Registry: reg,
-		Logger:   log.New(io.Discard),
+		Listen: "127.0.0.1:0",
+		Router: routes,
+		Logger: log.New(io.Discard),
 	})
 	if err != nil {
 		cancel()
@@ -139,5 +127,83 @@ func TestProxy_MalformedCONNECT(t *testing.T) {
 	n, _ := c.Read(buf)
 	if !strings.Contains(string(buf[:n]), "400") && !strings.Contains(string(buf[:n]), "405") {
 		t.Fatalf("expected 4xx, got %q", buf[:n])
+	}
+}
+
+// countingDialer dials a fixed backend and counts its dials.
+type countingDialer struct {
+	backend string
+	n       atomic.Int32
+}
+
+func (d *countingDialer) Name() string { return "counting" }
+
+func (d *countingDialer) Dial(ctx context.Context, _ string) (net.Conn, error) {
+	d.n.Add(1)
+
+	return (&net.Dialer{}).DialContext(ctx, "tcp", d.backend)
+}
+
+// TestProxy_RoutesSwap checks that a Routes swap between two requests
+// routes the second one by the new rules.
+func TestProxy_RoutesSwap(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("plain"))
+	}))
+	defer backend.Close()
+
+	first := &countingDialer{backend: backend.Listener.Addr().String()}
+	second := &countingDialer{backend: backend.Listener.Addr().String()}
+
+	routes := &supervisor.Routes{}
+	store := func(d upstream.Dialer) {
+		m, err := match.New([]match.Rule{{Pattern: "*.swap.test", Upstream: "u"}}, map[string]struct{}{"u": {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		routes.Store(m, upstream.NewRegistryFrom(map[string]upstream.Dialer{"u": d}))
+	}
+
+	store(first)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	srv, err := proxy.NewServer(ctx, proxy.Options{
+		Listen: "127.0.0.1:0", Router: routes, Logger: log.New(io.Discard),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	go func() { _ = srv.Serve(ctx) }()
+
+	client := &http.Client{Transport: &http.Transport{
+		Proxy:             http.ProxyURL(&url.URL{Scheme: "http", Host: srv.Addr()}),
+		DisableKeepAlives: true,
+	}}
+
+	request := func() {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://a.swap.test/", nil)
+
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		if body, _ := io.ReadAll(resp.Body); string(body) != "plain" {
+			t.Fatalf("body=%q", body)
+		}
+	}
+
+	request()
+	store(second)
+	request()
+
+	if first.n.Load() != 1 || second.n.Load() != 1 {
+		t.Fatalf("dials: first=%d second=%d, want 1 and 1", first.n.Load(), second.n.Load())
 	}
 }

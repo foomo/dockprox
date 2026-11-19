@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/log"
-	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 )
@@ -20,12 +19,10 @@ type Options struct {
 	// Target is the "host:port" every connection is forwarded to.
 	Target string
 	// Dialer, when set, carries every connection. Otherwise Target's host
-	// is routed through Matcher and Registry, falling back to direct.
+	// is routed through Router.
 	Dialer upstream.Dialer
-	// Matcher maps hosts to upstream names. Required without Dialer.
-	Matcher *match.Matcher
-	// Registry resolves upstream names to Dialers. Required without Dialer.
-	Registry *upstream.Registry
+	// Router picks the Dialer for Target's host. Required without Dialer.
+	Router upstream.Router
 	// Logger receives structured log lines. Required.
 	Logger *log.Logger
 }
@@ -51,8 +48,8 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 		return nil, errors.Wrap(err, "target")
 	}
 
-	if opts.Dialer == nil && (opts.Matcher == nil || opts.Registry == nil) {
-		return nil, errors.New("dialer or matcher and registry required")
+	if opts.Dialer == nil && opts.Router == nil {
+		return nil, errors.New("dialer or router required")
 	}
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", opts.Listen)
@@ -149,13 +146,7 @@ func (s *Server) pick() upstream.Dialer {
 		return s.opts.Dialer
 	}
 
-	if r, ok := s.opts.Matcher.First(s.host); ok {
-		if d, ok := s.opts.Registry.Get(r.Upstream); ok {
-			return d
-		}
-	}
-
-	return s.opts.Registry.Direct()
+	return s.opts.Router.Route(s.host)
 }
 
 // pipe copies src to dst, then half-closes dst so the far side sees EOF

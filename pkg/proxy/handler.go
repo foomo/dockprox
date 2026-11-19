@@ -143,13 +143,7 @@ func (s *Server) handleForward(ctx context.Context, client net.Conn, br *bufio.R
 }
 
 func (s *Server) pick(host string) upstream.Dialer {
-	if r, ok := s.opts.Matcher.First(host); ok {
-		if d, ok := s.opts.Registry.Get(r.Upstream); ok {
-			return d
-		}
-	}
-
-	return s.opts.Registry.Direct()
+	return s.opts.Router.Route(host)
 }
 
 // spliceClientServer pumps both directions and returns the bytes sent

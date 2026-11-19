@@ -11,10 +11,10 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/listener"
-	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/openconnect"
 	"github.com/foomo/dockprox/pkg/proxy"
 	"github.com/foomo/dockprox/pkg/sshclient"
+	"github.com/foomo/dockprox/pkg/supervisor"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 )
@@ -167,10 +167,9 @@ type tunnelHandle struct {
 	// listener that routes by rules.
 	upstream string
 	dialer   upstream.Dialer
-	// listener, reg, matcher and logger rebind the listener on StartTunnel.
+	// listener, routes and logger rebind the listener on StartTunnel.
 	listener config.Listener
-	reg      *upstream.Registry
-	matcher  *match.Matcher
+	routes   upstream.Router
 	logger   *log.Logger
 	// stopped is set by StopTunnel and cleared by StartTunnel. A tunnel
 	// pinned to an upstream with a connection listens only while it is not
@@ -194,6 +193,7 @@ type ProxyController struct {
 	tunnels   map[string]*tunnelHandle
 	baseCtx   context.Context //nolint:containedctx // supervisor handle: paired with cancel for later teardown, never threaded through calls
 	reg       *upstream.Registry
+	routes    *supervisor.Routes
 	cfg       *config.Config
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -214,6 +214,7 @@ func New(cfgPath string, logger *log.Logger) *ProxyController {
 		logger:  logger,
 		cfgPath: cfgPath,
 		state:   StateStopped,
+		routes:  &supervisor.Routes{},
 	}
 }
 
@@ -280,29 +281,22 @@ func (c *ProxyController) Start() error {
 		return err
 	}
 
-	known := map[string]struct{}{}
-	for n := range cfg.Upstreams {
-		known[n] = struct{}{}
-	}
-
-	rules := make([]match.Rule, 0, len(cfg.Rules))
-	for _, r := range cfg.Rules {
-		rules = append(rules, match.Rule{Pattern: r.Match, Upstream: r.Upstream})
-	}
-
-	m, err := match.New(rules, known)
+	m, err := supervisor.Matcher(cfg)
 	if err != nil {
-		c.fail(errors.Wrap(err, "matcher"))
+		c.fail(err)
 		return err
 	}
+
+	// Every server and unpinned tunnel routes through c.routes; this Start
+	// publishes its rules and dialers there.
+	c.routes.Store(m, reg)
 
 	baseCtx, cancel := context.WithCancel(context.Background())
 
 	srv, err := proxy.NewServer(baseCtx, proxy.Options{
-		Listen:   cfg.Listen,
-		Matcher:  m,
-		Registry: reg,
-		Logger:   c.logger,
+		Listen: cfg.Listen,
+		Router: c.routes,
+		Logger: c.logger,
 	})
 	if err != nil {
 		cancel()
@@ -311,7 +305,7 @@ func (c *ProxyController) Start() error {
 		return err
 	}
 
-	tunnels, err := buildTunnels(baseCtx, cfg, reg, m, c.logger)
+	tunnels, err := buildTunnels(baseCtx, cfg, reg, c.routes, c.logger)
 	if err != nil {
 		cancel()
 		c.fail(errors.Wrap(err, "tunnels"))
@@ -409,14 +403,14 @@ func (c *ProxyController) Start() error {
 
 // buildTunnels sets up every configured listener (SOCKS5 or TCP forward),
 // keyed by its configured listen address. A pinned listener is bound to its
-// upstream's dialer; an unpinned one routes by m. A listener pinned to an
+// upstream's dialer; an unpinned one routes by routes. A listener pinned to an
 // upstream with a connection is not bound yet: syncTunnels binds it once
 // that upstream is connected.
 func buildTunnels(
 	ctx context.Context,
 	cfg *config.Config,
 	reg *upstream.Registry,
-	m *match.Matcher,
+	routes upstream.Router,
 	logger *log.Logger,
 ) (map[string]*tunnelHandle, error) {
 	tunnels := make(map[string]*tunnelHandle)
@@ -429,8 +423,7 @@ func buildTunnels(
 			upstream: l.Upstream,
 			dialer:   d,
 			listener: l,
-			reg:      reg,
-			matcher:  m,
+			routes:   routes,
 			logger:   logger,
 		}
 
@@ -442,7 +435,7 @@ func buildTunnels(
 
 		tctx, tcancel := context.WithCancel(ctx)
 
-		srv, err := listener.New(tctx, l, reg, m, logger)
+		srv, err := listener.New(tctx, l, d, routes, logger)
 		if err != nil {
 			tcancel()
 
@@ -657,7 +650,7 @@ func (c *ProxyController) bindTunnel(h *tunnelHandle, baseCtx context.Context) e
 
 	tctx, tcancel := context.WithCancel(baseCtx)
 
-	srv, err := listener.New(tctx, h.listener, h.reg, h.matcher, h.logger)
+	srv, err := listener.New(tctx, h.listener, h.dialer, h.routes, h.logger)
 	if err != nil {
 		tcancel()
 		return errors.Wrapf(err, "tunnel %q", h.name)
