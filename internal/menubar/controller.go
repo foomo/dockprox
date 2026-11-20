@@ -2,6 +2,7 @@ package menubar
 
 import (
 	"context"
+	"io"
 	"maps"
 	"slices"
 	"sync"
@@ -115,6 +116,13 @@ type Status struct {
 	// Chrome is the loaded config's chrome section, or nil when the
 	// controller is not running or the section is absent.
 	Chrome *config.Chrome
+	// LastApply is the last live config change; its At is zero until one
+	// ran since Start.
+	LastApply ApplyResult
+	// ConfigError says why the running config differs from the file: a
+	// parse error, a failed apply or item, or a watcher error. Nil when
+	// they match.
+	ConfigError error
 }
 
 // ForwardStatus describes one "forward" upstream's fixed dial target. It
@@ -155,6 +163,8 @@ type TunnelStatus struct {
 	// State reflects whether this tunnel's SOCKS5 listener is currently
 	// accepting connections.
 	State TunnelState
+	// Err is the last bind failure, cleared by a successful bind.
+	Err error
 }
 
 // tunnelHandle is the controller's live bookkeeping for one tunnel,
@@ -164,7 +174,8 @@ type tunnelHandle struct {
 	// name is the configured listen address, which keys the tunnel.
 	name string
 	// upstream and dialer are the pinned upstream, or "" and nil for a
-	// listener that routes by rules.
+	// listener that routes by rules. An apply that replaces the pinned
+	// upstream replaces dialer.
 	upstream string
 	dialer   upstream.Dialer
 	// listener, routes and logger rebind the listener on StartTunnel.
@@ -175,6 +186,8 @@ type tunnelHandle struct {
 	// pinned to an upstream with a connection listens only while it is not
 	// stopped and that upstream is connected; see syncTunnels.
 	stopped bool
+	// bindErr is the last bind failure, cleared by a successful bind.
+	bindErr error
 
 	srv    listener.Server
 	ctx    context.Context //nolint:containedctx // supervisor handle: paired with cancel for later teardown, never threaded through calls
@@ -182,40 +195,94 @@ type tunnelHandle struct {
 	done   chan struct{}
 }
 
+// proxyInstance is the running HTTP proxy server. An apply that changes
+// the listen address swaps it.
+type proxyInstance struct {
+	srv  *proxy.Server
+	done chan struct{}
+}
+
+// dialerCtx is the lifetime of one ssh or openconnect dialer: Up runs under
+// ctx, which is cancelled when an apply or Stop releases the dialer, so a
+// late Up cannot bring a released dialer back.
+type dialerCtx struct {
+	d      upstream.Dialer
+	ctx    context.Context //nolint:containedctx // lifetime handle, paired with cancel
+	cancel context.CancelFunc
+}
+
 // ProxyController owns the embedded proxy lifecycle.
+//
+// A run is one Start to the matching Stop or failure; gen numbers it.
+// Start, Stop and fail change gen, and work that belongs to a run (an
+// apply, a proxy serve goroutine) records it first and does nothing once it
+// changed. Locks are taken in the order applyMu, opMu, mu. applyMu keeps two
+// Apply calls apart, including their Prepare, which can wait on 1Password;
+// opMu covers every state change (Commit, Start's first step, Stop, fail)
+// and every menu operation; mu is the short lock for fields. Up, Down and
+// Close never run under opMu or mu, hooks never take opMu on their own
+// goroutine, and serve goroutines close done before they take opMu.
 type ProxyController struct {
 	logger  *log.Logger
 	cfgPath string
+	build   supervisor.BuildFunc
+	pool    *supervisor.Pool
+	routes  *supervisor.Routes
 
-	mu        sync.Mutex
-	state     State
-	listen    string
-	tunnels   map[string]*tunnelHandle
-	baseCtx   context.Context //nolint:containedctx // supervisor handle: paired with cancel for later teardown, never threaded through calls
-	reg       *upstream.Registry
-	routes    *supervisor.Routes
-	cfg       *config.Config
-	cancel    context.CancelFunc
-	done      chan struct{}
-	lastErr   error
-	listeners []func(Status)
+	applyMu sync.Mutex
+	opMu    sync.Mutex
+
+	mu         sync.Mutex
+	gen        uint64
+	state      State
+	listen     string
+	tunnels    map[string]*tunnelHandle
+	baseCtx    context.Context //nolint:containedctx // supervisor handle: paired with cancel for later teardown, never threaded through calls
+	cancel     context.CancelFunc
+	proxy      *proxyInstance
+	cfg        *config.Config
+	dialerLife map[string]dialerCtx
+	lastErr    error
+	lastApply  ApplyResult
+	configErr  error
+	listeners  []func(Status)
 	// onApproval is set once, before Start; see OnApproval.
 	onApproval func(pending bool)
 	// manualOnly is the inverse of the autoconnect setting, so the zero
 	// value keeps connecting on demand; see SetAutoconnect.
 	manualOnly atomic.Bool
-	// syncMu serializes syncTunnels runs.
-	syncMu sync.Mutex
+
+	// Test hooks, nil in production; set by export_test.go, read under
+	// opMu.
+	beforeProxyBind   func(addr string)
+	beforeRoutesStore func()
+}
+
+// Option configures a ProxyController.
+type Option func(*ProxyController)
+
+// WithBuildFunc replaces upstream.Build for creating dialers. Tests pass a
+// fake.
+func WithBuildFunc(b supervisor.BuildFunc) Option {
+	return func(c *ProxyController) { c.build = b }
 }
 
 // New returns a stopped controller bound to cfgPath.
-func New(cfgPath string, logger *log.Logger) *ProxyController {
-	return &ProxyController{
+func New(cfgPath string, logger *log.Logger, opts ...Option) *ProxyController {
+	c := &ProxyController{
 		logger:  logger,
 		cfgPath: cfgPath,
 		state:   StateStopped,
 		routes:  &supervisor.Routes{},
 	}
+
+	for _, o := range opts {
+		o(c)
+	}
+
+	c.pool = supervisor.NewPool(c.build)
+
+	return c
 }
 
 // Snapshot returns the current status. Safe to call concurrently.
@@ -253,214 +320,72 @@ func (c *ProxyController) OnApproval(fn func(pending bool)) {
 	c.onApproval = fn
 }
 
-// Start loads config and runs the proxy in a goroutine. Returns nil if
-// already running.
-func (c *ProxyController) Start() error {
+// SetConfigError records why the running config differs from the file, or
+// clears it with nil, and repaints.
+func (c *ProxyController) SetConfigError(err error) {
 	c.mu.Lock()
+	c.configErr = err
+	c.mu.Unlock()
+	c.notify()
+}
+
+// Start loads config and runs the proxy. Returns nil if already running or
+// starting. Any error ends the run in StateError. Start does not wait for
+// an Apply in progress: that Apply discards its work.
+func (c *ProxyController) Start() error {
+	c.opMu.Lock()
+	c.mu.Lock()
+
 	if c.state == StateRunning || c.state == StateStarting {
 		c.mu.Unlock()
+		c.opMu.Unlock()
+
 		return nil
 	}
 
+	c.gen++
+	g := c.gen
+	c.baseCtx, c.cancel = context.WithCancel(context.Background())
+	c.tunnels = map[string]*tunnelHandle{}
+	c.dialerLife = map[string]dialerCtx{}
 	c.state = StateStarting
 	c.lastErr = nil
 	c.mu.Unlock()
+	c.opMu.Unlock()
 	c.notify()
 
 	cfg, err := config.LoadFile(c.cfgPath)
 	if err != nil {
-		c.fail(errors.Wrap(err, "load config"))
+		err = errors.Wrap(err, "load config")
+		c.fail(g, err)
+
 		return err
 	}
 
-	c.logger.SetLevel(config.LevelFromString(cfg.LogLevel))
-
-	reg, err := upstream.NewRegistry(cfg)
+	res, err := c.apply(g, nil, cfg, "start")
 	if err != nil {
-		c.fail(errors.Wrap(err, "registry"))
+		c.fail(g, err)
 		return err
 	}
 
-	m, err := supervisor.Matcher(cfg)
-	if err != nil {
-		c.fail(err)
-		return err
+	if res.Discarded {
+		return nil
 	}
 
-	// Every server and unpinned tunnel routes through c.routes; this Start
-	// publishes its rules and dialers there.
-	c.routes.Store(m, reg)
-
-	baseCtx, cancel := context.WithCancel(context.Background())
-
-	srv, err := proxy.NewServer(baseCtx, proxy.Options{
-		Listen: cfg.Listen,
-		Router: c.routes,
-		Logger: c.logger,
-	})
-	if err != nil {
-		cancel()
-		c.fail(errors.Wrap(err, "server"))
-
-		return err
-	}
-
-	tunnels, err := buildTunnels(baseCtx, cfg, reg, c.routes, c.logger)
-	if err != nil {
-		cancel()
-		c.fail(errors.Wrap(err, "tunnels"))
-
-		return err
-	}
-
-	// Repaint on every connection state change, not only on menu clicks:
-	// connections also open lazily from proxied requests, and the
-	// approval-pending state appears in the middle of an SSH dial. The
-	// tunnels pinned to a connection follow it up and down.
-	for _, name := range connNames(cfg) {
-		switch d := c.connDialer(reg, name).(type) {
-		case *upstream.SSHDialer:
-			changed := c.sshStateChanged(d.State)
-			d.OnStateChange(func() {
-				changed()
-
-				go c.syncTunnels(reg)
-			})
-		case *upstream.OpenConnectDialer:
-			d.OnStateChange(func() {
-				c.notify()
-
-				go c.syncTunnels(reg)
-			})
-			d.OnDrop(c.upstreamDropped(reg, name))
-		}
-	}
-
-	done := make(chan struct{})
-
-	c.mu.Lock()
-	c.cancel = cancel
-	c.done = done
-	c.listen = srv.Addr()
-	c.tunnels = tunnels
-	c.baseCtx = baseCtx
-	c.reg = reg
-	c.cfg = cfg
-	c.state = StateRunning
-	c.mu.Unlock()
-	c.notify()
-
-	c.logger.Info("start", "listen", srv.Addr(), "upstreams", len(cfg.Upstreams),
-		"rules", len(cfg.Rules), "tunnels", len(tunnels))
-
-	for _, h := range tunnels {
-		if h.srv != nil {
-			c.serveTunnel(h, h.ctx)
-		}
-	}
-
-	c.applyAutoconnect(reg, cfg)
-
-	go func() {
-		defer close(done)
-		// Every exit path cancels the tunnels too, so nothing dials through
-		// the registry anymore: drop SSH connections and stop VPN processes.
-		defer func() { _ = reg.Close() }()
-		defer func() {
-			if r := recover(); r != nil {
-				c.fail(errors.Errorf("proxy panic: %v", r))
-			}
-		}()
-
-		serveErr := srv.Serve(baseCtx)
-		unexpected := serveErr != nil && baseCtx.Err() == nil
-
-		// An unexpected exit (not caused by our own cancel, e.g. Stop())
-		// takes every tunnel down with it, matching the pre-refactor
-		// all-or-nothing behavior for genuine failures. A deliberate
-		// StopTunnel on an individual tunnel never reaches this path.
-		if unexpected {
-			cancel()
-		}
-
-		c.mu.Lock()
-		if c.state == StateRunning {
-			if unexpected {
-				c.state = StateError
-				c.lastErr = serveErr
-			} else {
-				c.state = StateStopped
-			}
-
-			c.listen = ""
-		}
-		c.mu.Unlock()
-		c.notify()
-	}()
+	c.SetConfigError(nil)
+	c.logger.Info("start", "listen", c.Snapshot().ListenAddr, "upstreams", len(cfg.Upstreams),
+		"rules", len(cfg.Rules), "tunnels", len(cfg.Listeners))
 
 	return nil
-}
-
-// buildTunnels sets up every configured listener (SOCKS5 or TCP forward),
-// keyed by its configured listen address. A pinned listener is bound to its
-// upstream's dialer; an unpinned one routes by routes. A listener pinned to an
-// upstream with a connection is not bound yet: syncTunnels binds it once
-// that upstream is connected.
-func buildTunnels(
-	ctx context.Context,
-	cfg *config.Config,
-	reg *upstream.Registry,
-	routes upstream.Router,
-	logger *log.Logger,
-) (map[string]*tunnelHandle, error) {
-	tunnels := make(map[string]*tunnelHandle)
-
-	for _, l := range cfg.Listeners {
-		d, _ := reg.Get(l.Upstream)
-
-		h := &tunnelHandle{
-			name:     l.Listen,
-			upstream: l.Upstream,
-			dialer:   d,
-			listener: l,
-			routes:   routes,
-			logger:   logger,
-		}
-
-		tunnels[l.Listen] = h
-
-		if _, ok := d.(connDialer); ok {
-			continue
-		}
-
-		tctx, tcancel := context.WithCancel(ctx)
-
-		srv, err := listener.New(tctx, l, d, routes, logger)
-		if err != nil {
-			tcancel()
-
-			for _, h := range tunnels {
-				if h.srv != nil {
-					_ = h.srv.Close()
-				}
-			}
-
-			return nil, errors.Wrapf(err, "listener %q", l.Listen)
-		}
-
-		h.srv = srv
-		h.ctx = tctx //nolint:fatcontext // one context per tunnel, not nested across iterations
-		h.cancel = tcancel
-		h.done = make(chan struct{})
-	}
-
-	return tunnels, nil
 }
 
 // StopTunnel stops the named tunnel's SOCKS5 listener only, and keeps it
 // stopped until StartTunnel. The HTTP proxy and other tunnels are
 // unaffected. Idempotent if the tunnel is already stopped.
 func (c *ProxyController) StopTunnel(name string) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+
 	c.mu.Lock()
 
 	h, ok := c.tunnels[name]
@@ -481,8 +406,12 @@ func (c *ProxyController) StopTunnel(name string) error {
 // via: StartTunnel brings the upstream up in the background, even with
 // autoconnect off, and syncTunnels binds the listener once it is
 // connected. A failed connect leaves the tunnel stopped. Any other tunnel
-// binds right away. Idempotent if already running.
+// binds right away; this also retries a bind that failed in an apply.
+// Idempotent if already running.
 func (c *ProxyController) StartTunnel(name string) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+
 	c.mu.Lock()
 
 	if c.state != StateRunning {
@@ -497,11 +426,12 @@ func (c *ProxyController) StartTunnel(name string) error {
 	}
 
 	h.stopped = false
-	baseCtx, reg := c.baseCtx, c.reg
+	baseCtx := c.baseCtx
+	life := c.dialerLife[h.upstream]
 	c.mu.Unlock()
 
 	if d, ok := h.dialer.(connDialer); ok {
-		c.connectTunnel(h, d, baseCtx, reg)
+		c.connectTunnel(h, d, life.ctx)
 
 		return nil
 	}
@@ -509,44 +439,50 @@ func (c *ProxyController) StartTunnel(name string) error {
 	return c.bindTunnel(h, baseCtx)
 }
 
-// Stop cancels the proxy and every still-running tunnel. Returns nil if
-// already stopped.
+// Stop cancels the proxy and every still-running tunnel, then closes every
+// dialer. Returns nil if already stopped. It does not wait for an Apply in
+// Prepare: that Apply discards its work at Commit.
 func (c *ProxyController) Stop() error {
+	c.opMu.Lock()
 	c.mu.Lock()
+
 	if c.state != StateRunning && c.state != StateStarting {
 		c.mu.Unlock()
+		c.opMu.Unlock()
+
 		return nil
 	}
 
+	c.gen++
 	cancel := c.cancel
-	done := c.done
-	tunnelDones := make([]chan struct{}, 0, len(c.tunnels))
+
+	dones := make([]chan struct{}, 0, len(c.tunnels)+1)
+	if c.proxy != nil {
+		dones = append(dones, c.proxy.done)
+	}
 
 	for _, h := range c.tunnels {
 		if h.done != nil {
-			tunnelDones = append(tunnelDones, h.done)
+			dones = append(dones, h.done)
 		}
 	}
 	c.mu.Unlock()
 
 	c.logger.Info("stop")
-
-	if cancel != nil {
-		cancel()
-	}
+	cancel()
 
 	// One deadline covers the proxy and every tunnel, so a wedged listener
 	// cannot stack ShutdownTimeout per goroutine. State is cleared either
 	// way — the contexts are cancelled and the listeners closed, so a
-	// straggler goroutine cannot accept new connections.
-	timedOut := !waitDone(append([]chan struct{}{done}, tunnelDones...), ShutdownTimeout)
+	// straggler goroutine cannot accept new connections. Serve goroutines
+	// close done before they take opMu, so waiting here cannot deadlock.
+	timedOut := !waitDone(dones, ShutdownTimeout)
 
-	c.mu.Lock()
-	c.tunnels = nil
-	c.reg = nil
-	c.cfg = nil
-	c.baseCtx = nil
-	c.mu.Unlock()
+	rs := c.clearRunLocked(StateStopped, nil)
+	c.opMu.Unlock()
+
+	rs.release()
+	c.notify()
 
 	if timedOut {
 		c.logger.Warn("stop", "err", errShutdownTimeout)
@@ -578,13 +514,15 @@ func (c *ProxyController) Autoconnect() bool { return !c.manualOnly.Load() }
 func (c *ProxyController) SetAutoconnect(on bool) {
 	c.manualOnly.Store(!on)
 
+	c.opMu.Lock()
 	c.mu.Lock()
-	reg, cfg := c.reg, c.cfg
+	cfg := c.cfg
 	c.mu.Unlock()
 
 	if cfg != nil {
-		c.applyAutoconnect(reg, cfg)
+		c.applyAutoconnect(connNames(cfg))
 	}
+	c.opMu.Unlock()
 
 	c.notify()
 }
@@ -595,7 +533,10 @@ func (c *ProxyController) SetAutoconnect(on bool) {
 // approval, which must not hold the menu busy. A failure is logged and
 // shows in the upstream's state.
 func (c *ProxyController) ConnectUpstream(name string) error {
+	c.opMu.Lock()
 	d, ctx, err := c.conn(name)
+	c.opMu.Unlock()
+
 	if err != nil {
 		return err
 	}
@@ -621,24 +562,32 @@ func (c *ProxyController) ConnectUpstream(name string) error {
 // pinned to it or to one of those, so none of them is left looking up
 // while it cannot work.
 func (c *ProxyController) DisconnectUpstream(name string) error {
+	c.opMu.Lock()
+
 	d, _, err := c.conn(name)
 	if err != nil {
+		c.opMu.Unlock()
 		return err
 	}
 
+	deps := c.downDependentsLocked(name)
+	c.opMu.Unlock()
+
 	c.logger.Info("disconnect upstream", "name", name, "state", d.State())
 
-	c.mu.Lock()
-	reg := c.reg
-	c.mu.Unlock()
-
 	d.Down()
-	c.downDependents(reg, name)
+
+	for _, dep := range deps {
+		dep.Down()
+	}
+
+	c.notify()
 
 	return nil
 }
 
-// bindTunnel binds and serves h's listener. Idempotent if already bound.
+// bindTunnel binds and serves h's listener, recording the outcome in
+// h.bindErr. Idempotent if already bound. Callers hold opMu.
 func (c *ProxyController) bindTunnel(h *tunnelHandle, baseCtx context.Context) error {
 	c.mu.Lock()
 	bound := h.srv != nil
@@ -653,7 +602,15 @@ func (c *ProxyController) bindTunnel(h *tunnelHandle, baseCtx context.Context) e
 	srv, err := listener.New(tctx, h.listener, h.dialer, h.routes, h.logger)
 	if err != nil {
 		tcancel()
-		return errors.Wrapf(err, "tunnel %q", h.name)
+
+		err = errors.Wrapf(err, "tunnel %q", h.name)
+
+		c.mu.Lock()
+		h.bindErr = err
+		c.mu.Unlock()
+		c.notify()
+
+		return err
 	}
 
 	c.mu.Lock()
@@ -661,6 +618,7 @@ func (c *ProxyController) bindTunnel(h *tunnelHandle, baseCtx context.Context) e
 	h.ctx = tctx
 	h.cancel = tcancel
 	h.done = make(chan struct{})
+	h.bindErr = nil
 	c.mu.Unlock()
 
 	c.serveTunnel(h, tctx)
@@ -692,15 +650,20 @@ func (c *ProxyController) unbindTunnel(h *tunnelHandle) error {
 	return nil
 }
 
-// syncTunnels makes every tunnel of reg's pinned to an upstream with a
-// connection listen exactly while that upstream is connected and the
-// tunnel is not stopped. It runs on every connection state change.
-func (c *ProxyController) syncTunnels(reg *upstream.Registry) {
-	c.syncMu.Lock()
-	defer c.syncMu.Unlock()
+// syncTunnels makes every tunnel pinned to an upstream with a connection
+// listen exactly while that upstream is connected and the tunnel is not
+// stopped. It runs on every connection state change.
+func (c *ProxyController) syncTunnels() {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 
+	c.syncTunnelsLocked()
+}
+
+// syncTunnelsLocked is syncTunnels for callers that hold opMu.
+func (c *ProxyController) syncTunnelsLocked() {
 	c.mu.Lock()
-	if c.state != StateRunning || c.reg != reg {
+	if c.state != StateRunning {
 		c.mu.Unlock()
 		return
 	}
@@ -741,55 +704,74 @@ func (c *ProxyController) syncTunnels(reg *upstream.Registry) {
 	}
 }
 
-// upstreamDropped returns the hook for a connection of reg's that went down
-// on its own: its dependents follow it down as on DisconnectUpstream, but
-// the upstream itself is not held, so it still reconnects on demand. A hook
-// from a registry that is no longer the running one does nothing.
-func (c *ProxyController) upstreamDropped(reg *upstream.Registry, name string) func() {
+// upstreamDropped returns the OnDrop hook for d, the dialer of the
+// openconnect upstream name: when the connection goes down on its own, its
+// dependents follow it down as on DisconnectUpstream, but the upstream
+// itself is not held, so it still reconnects on demand. It runs on its own
+// goroutine, because a hook must not take opMu.
+func (c *ProxyController) upstreamDropped(name string, d upstream.Dialer) func() {
 	return func() {
-		c.mu.Lock()
-		current := c.state == StateRunning && c.reg == reg
-		c.mu.Unlock()
-
-		if !current {
-			return
-		}
-
-		c.logger.Warn("upstream dropped", "name", name)
-		c.downDependents(reg, name)
+		go c.downDependents(name, d)
 	}
 }
 
 // downDependents holds down the ssh upstreams that use name as via, then
-// repaints. The tunnels pinned to name or to one of those follow through
-// syncTunnels.
-func (c *ProxyController) downDependents(reg *upstream.Registry, name string) {
-	c.mu.Lock()
-	if c.cfg == nil || c.reg != reg {
-		c.mu.Unlock()
+// repaints. It does nothing when d is no longer name's dialer. The tunnels
+// pinned to name or to one of those follow through syncTunnels.
+func (c *ProxyController) downDependents(name string, d upstream.Dialer) {
+	c.opMu.Lock()
+
+	if !c.pool.Has(name, d) {
+		c.opMu.Unlock()
 		return
 	}
 
-	var ups []string
+	deps := c.downDependentsLocked(name)
+	c.opMu.Unlock()
 
-	for _, n := range connNames(c.cfg) {
-		if c.cfg.Upstreams[n].Via == name {
+	c.logger.Warn("upstream dropped", "name", name)
+
+	for _, dep := range deps {
+		dep.Down()
+	}
+
+	c.notify()
+}
+
+// downDependentsLocked returns the dialers of the ssh upstreams that use
+// name as via, for the caller to Down after it releases opMu. Callers hold
+// opMu.
+func (c *ProxyController) downDependentsLocked(name string) []connDialer {
+	c.mu.Lock()
+	cfg := c.cfg
+	running := c.state == StateRunning
+	c.mu.Unlock()
+
+	if cfg == nil || !running {
+		return nil
+	}
+
+	var (
+		ups  []string
+		deps []connDialer
+	)
+
+	for _, n := range connNames(cfg) {
+		if cfg.Upstreams[n].Via != name {
+			continue
+		}
+
+		if d := c.connDialer(n); d != nil {
 			ups = append(ups, n)
+			deps = append(deps, d)
 		}
 	}
-	c.mu.Unlock()
 
 	if len(ups) > 0 {
 		c.logger.Info("down dependents", "name", name, "upstreams", ups)
 	}
 
-	for _, n := range ups {
-		if d := c.connDialer(reg, n); d != nil {
-			d.Down()
-		}
-	}
-
-	c.notify()
+	return deps
 }
 
 // serveTunnel runs h's listener in its own goroutine, using tctx (h's own
@@ -824,17 +806,61 @@ func (c *ProxyController) serveTunnel(h *tunnelHandle, tctx context.Context) {
 	}()
 }
 
+// serveProxy runs the proxy server srv of run g until ctx ends or its
+// listener closes. It closes done before anything that takes opMu, so Stop
+// can wait on done while holding opMu.
+func (c *ProxyController) serveProxy(g uint64, srv *proxy.Server, ctx context.Context, done chan struct{}) {
+	go func() {
+		var err error
+
+		func() {
+			defer close(done)
+			defer func() {
+				if r := recover(); r != nil {
+					err = errors.Errorf("proxy panic: %v", r)
+				}
+			}()
+
+			err = srv.Serve(ctx)
+		}()
+
+		if err != nil {
+			c.proxyExited(g, srv, err)
+		}
+	}()
+}
+
+// proxyExited ends run g in StateError when srv was still its proxy. A
+// server that an apply swapped out, or one that Stop or fail shut down,
+// changes nothing.
+func (c *ProxyController) proxyExited(g uint64, srv *proxy.Server, err error) {
+	c.opMu.Lock()
+
+	c.mu.Lock()
+	current := c.gen == g && c.proxy != nil && c.proxy.srv == srv
+	c.mu.Unlock()
+
+	var rs releaseSet
+	if current {
+		rs = c.failLocked(g, err)
+	}
+	c.opMu.Unlock()
+
+	rs.release()
+	c.notify()
+}
+
 // connectTunnel brings up d, h's pinned upstream, in the background, the
 // way an ssh upstream's Up brings up its via: Up clears a Down left on the
 // upstream or its via by an earlier disconnect, whether or not autoconnect
 // is on. Once Up succeeds, syncTunnels binds the listener; it runs here too
-// because an upstream that was already connected changes no state.
-func (c *ProxyController) connectTunnel(
-	h *tunnelHandle,
-	d connDialer,
-	ctx context.Context,
-	reg *upstream.Registry,
-) {
+// because an upstream that was already connected changes no state. ctx is
+// d's lifetime, so a released d does not come back.
+func (c *ProxyController) connectTunnel(h *tunnelHandle, d connDialer, ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+
 	go func() {
 		// Up publishes its states through OnStateChange.
 		if err := d.Up(ctx); err != nil {
@@ -844,22 +870,92 @@ func (c *ProxyController) connectTunnel(
 			}
 		}
 
-		c.syncTunnels(reg)
+		c.syncTunnels()
 		c.notify()
 	}()
 }
 
-func (c *ProxyController) fail(err error) {
+// fail ends run g in StateError with err. It does nothing when g already
+// ended.
+func (c *ProxyController) fail(g uint64, err error) {
+	c.opMu.Lock()
+	rs := c.failLocked(g, err)
+	c.opMu.Unlock()
+
+	rs.release()
+	c.notify()
+}
+
+// failLocked is fail for callers that hold opMu. The caller releases the
+// returned dialers after it releases opMu.
+func (c *ProxyController) failLocked(g uint64, err error) releaseSet {
 	c.mu.Lock()
-	c.state = StateError
+	active := c.gen == g && (c.state == StateRunning || c.state == StateStarting)
+	c.mu.Unlock()
+
+	if !active {
+		return releaseSet{}
+	}
+
+	c.logger.Warn("proxy failed", "err", err)
+
+	return c.clearRunLocked(StateError, err)
+}
+
+// clearRunLocked ends the current run: it moves to the next generation,
+// cancels the base context (which stops the proxy and every tunnel), clears
+// the run's state and takes every dialer out of the pool. Callers hold
+// opMu and release the result after releasing it.
+func (c *ProxyController) clearRunLocked(state State, err error) releaseSet {
+	c.mu.Lock()
+	c.gen++
+
+	if c.cancel != nil {
+		c.cancel()
+	}
+
+	rs := releaseSet{lives: slices.Collect(maps.Values(c.dialerLife))}
+
+	c.state = state
 	c.lastErr = err
 	c.listen = ""
 	c.tunnels = nil
-	c.reg = nil
 	c.cfg = nil
+	c.proxy = nil
 	c.baseCtx = nil
+	c.cancel = nil
+	c.dialerLife = nil
+	c.lastApply = ApplyResult{}
 	c.mu.Unlock()
-	c.notify()
+
+	rs.dialers = c.pool.Clear()
+
+	return rs
+}
+
+// releaseSet is what an apply, Stop or fail takes out of the run: dialers
+// to shut down and their lifetimes to end.
+type releaseSet struct {
+	dialers []upstream.Dialer
+	lives   []dialerCtx
+}
+
+// release ends each lifetime, then Downs and Closes each dialer. It runs
+// without opMu or mu: Down and Close can wait on a dial in flight.
+func (rs releaseSet) release() {
+	for _, l := range rs.lives {
+		l.cancel()
+	}
+
+	for _, d := range rs.dialers {
+		if cd, ok := d.(connDialer); ok {
+			cd.Down()
+		}
+
+		if cl, ok := d.(io.Closer); ok {
+			_ = cl.Close()
+		}
+	}
 }
 
 func (c *ProxyController) notify() {
@@ -891,14 +987,61 @@ func (c *ProxyController) sshStateChanged(state func() sshclient.ConnState) func
 	}
 }
 
+// attachHooks repaints on every state change of d, the new dialer of the
+// upstream name of config type typ, and keeps the tunnels pinned to it in
+// step: connections also open lazily from proxied requests, and the
+// approval-pending state appears in the middle of an SSH dial. Hooks of a
+// dialer that an apply released do nothing, except that an ssh dialer still
+// reports the end of an approval.
+func (c *ProxyController) attachHooks(name, typ string, d upstream.Dialer) {
+	notifier, ok := d.(interface{ OnStateChange(fn func()) })
+	if !ok {
+		return
+	}
+
+	switch typ {
+	case config.UpstreamSSH:
+		cd, ok := d.(connDialer)
+		if !ok {
+			return
+		}
+
+		changed := c.sshStateChanged(cd.State)
+
+		notifier.OnStateChange(func() {
+			changed()
+
+			if c.pool.Has(name, d) {
+				go c.syncTunnels()
+			}
+		})
+	case config.UpstreamOpenConnect:
+		notifier.OnStateChange(func() {
+			if !c.pool.Has(name, d) {
+				return
+			}
+
+			c.notify()
+
+			go c.syncTunnels()
+		})
+
+		if dn, ok := d.(interface{ OnDrop(fn func()) }); ok {
+			dn.OnDrop(c.upstreamDropped(name, d))
+		}
+	}
+}
+
 // statusLocked builds a Status snapshot. Callers must hold c.mu.
 func (c *ProxyController) statusLocked() Status {
 	st := Status{
-		State:      c.state,
-		ListenAddr: c.listen,
-		ConfigPath: c.cfgPath,
-		LastError:  c.lastErr,
-		Tunnels:    c.tunnelStatusLocked(),
+		State:       c.state,
+		ListenAddr:  c.listen,
+		ConfigPath:  c.cfgPath,
+		LastError:   c.lastErr,
+		Tunnels:     c.tunnelStatusLocked(),
+		LastApply:   c.lastApply,
+		ConfigError: c.configErr,
 	}
 
 	if c.cfg != nil {
@@ -932,11 +1075,11 @@ type connDialer interface {
 	State() sshclient.ConnState
 }
 
-// applyAutoconnect pushes the autoconnect setting to every connection
-// upstream in reg.
-func (c *ProxyController) applyAutoconnect(reg *upstream.Registry, cfg *config.Config) {
-	for _, name := range connNames(cfg) {
-		if d := c.connDialer(reg, name); d != nil {
+// applyAutoconnect pushes the autoconnect setting to the connection
+// upstreams names. Callers hold opMu.
+func (c *ProxyController) applyAutoconnect(names []string) {
+	for _, name := range names {
+		if d := c.connDialer(name); d != nil {
 			d.SetAutoconnect(c.Autoconnect())
 		}
 	}
@@ -948,12 +1091,18 @@ func connNames(cfg *config.Config) []string {
 	var out []string
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Upstreams)) {
-		if t := cfg.Upstreams[name].Type; t == config.UpstreamSSH || t == config.UpstreamOpenConnect {
+		if isConnType(cfg.Upstreams[name].Type) {
 			out = append(out, name)
 		}
 	}
 
 	return out
+}
+
+// isConnType reports whether an upstream of config type typ holds a
+// connection the menu can open and close.
+func isConnType(typ string) bool {
+	return typ == config.UpstreamSSH || typ == config.UpstreamOpenConnect
 }
 
 // upstreamStatusLocked builds the []UpstreamStatus snapshot. Callers must
@@ -965,7 +1114,8 @@ func (c *ProxyController) upstreamStatusLocked() []UpstreamStatus {
 	for _, name := range names {
 		st := UpstreamStatus{Name: name, Type: c.cfg.Upstreams[name].Type}
 
-		if d := c.connDialer(c.reg, name); d != nil {
+		// State is a lock-free read, so it may run under c.mu.
+		if d := c.connDialer(name); d != nil {
 			st.ConnState = d.State()
 		}
 
@@ -975,21 +1125,17 @@ func (c *ProxyController) upstreamStatusLocked() []UpstreamStatus {
 	return out
 }
 
-// connDialer returns the named upstream's dialer if it holds a connection,
-// else nil. reg may be nil.
-func (c *ProxyController) connDialer(reg *upstream.Registry, name string) connDialer {
-	if reg == nil {
-		return nil
-	}
-
-	d, _ := reg.Get(name)
+// connDialer returns the named upstream's current dialer if it holds a
+// connection, else nil.
+func (c *ProxyController) connDialer(name string) connDialer {
+	d, _ := c.pool.Get(name)
 	cd, _ := d.(connDialer)
 
 	return cd
 }
 
-// conn returns the named connection upstream and the running proxy's base
-// context.
+// conn returns the named connection upstream and its lifetime context.
+// Callers hold opMu.
 func (c *ProxyController) conn(name string) (connDialer, context.Context, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -998,12 +1144,12 @@ func (c *ProxyController) conn(name string) (connDialer, context.Context, error)
 		return nil, nil, errors.New("controller not running")
 	}
 
-	d := c.connDialer(c.reg, name)
+	d := c.connDialer(name)
 	if d == nil {
 		return nil, nil, errors.Errorf("upstream %q: unknown or has no connection", name)
 	}
 
-	return d, c.baseCtx, nil
+	return d, c.dialerLife[name].ctx, nil
 }
 
 // tunnelStatusLocked builds the []TunnelStatus snapshot from c.tunnels.
@@ -1014,7 +1160,7 @@ func (c *ProxyController) tunnelStatusLocked() []TunnelStatus {
 	for _, name := range slices.Sorted(maps.Keys(c.tunnels)) {
 		h := c.tunnels[name]
 
-		st := TunnelStatus{Name: name, Upstream: h.upstream, Target: h.listener.Target}
+		st := TunnelStatus{Name: name, Upstream: h.upstream, Target: h.listener.Target, Err: h.bindErr}
 		if h.srv != nil {
 			st.State = TunnelListening
 			st.Addr = h.srv.Addr()

@@ -1,11 +1,14 @@
 package upstream_test
 
 import (
+	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/foomo/dockprox/pkg/config"
@@ -126,5 +129,40 @@ func TestNewRegistryFrom(t *testing.T) {
 
 	if reg.Direct() == nil {
 		t.Fatal("Direct() is nil")
+	}
+}
+
+// upVia records Up calls, like a VPN via upstream.
+type upVia struct {
+	viaDialer
+	ups atomic.Int32
+}
+
+func (v *upVia) Up(context.Context) error {
+	v.ups.Add(1)
+	return nil
+}
+
+func TestSSHDialer_UpWithDoneContextSkipsVia(t *testing.T) {
+	via := &upVia{}
+
+	d, err := upstream.NewSSH("bastion", config.Upstream{
+		Type: config.UpstreamSSH, Host: "127.0.0.1", KeyFile: writeTestKey(t), HostKey: "SHA256:test",
+	}, via)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = d.Close() })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := d.Up(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Up with a done context: err=%v, want context.Canceled", err)
+	}
+
+	if got := via.ups.Load(); got != 0 {
+		t.Fatalf("via.Up called %d times, want 0", got)
 	}
 }

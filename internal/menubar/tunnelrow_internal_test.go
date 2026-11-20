@@ -1,6 +1,7 @@
 package menubar
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/foomo/dockprox/pkg/sshclient"
@@ -27,6 +28,13 @@ func TestTunnelRow(t *testing.T) {
 			status:    TunnelStatus{Name: "127.0.0.1:1080", Upstream: "bastion", State: TunnelStopped},
 			wantGlyph: "○",
 			wantLabel: "127.0.0.1:1080 → bastion",
+			wantAct:   tunnelActionStart,
+		},
+		{
+			name:      "bind failed",
+			status:    TunnelStatus{Name: "127.0.0.1:1080", State: TunnelStopped, Err: errors.New("address in use")},
+			wantGlyph: "⚠︎",
+			wantLabel: "127.0.0.1:1080: bind failed",
 			wantAct:   tunnelActionStart,
 		},
 		{

@@ -24,6 +24,7 @@ const (
 //	<listen> → <target>                    tcp, routed by rules
 //
 //	○  stopped — no listener   (click starts it)
+//	⚠︎  bind failed             (click retries it)
 //	◉  listening               (click stops it)
 //
 // Glyph and action are derived together, in one place, because they must
@@ -43,6 +44,10 @@ func tunnelRow(ts TunnelStatus) (glyph, label string, action tunnelAction) { //n
 	}
 
 	if ts.State != TunnelListening {
+		if ts.Err != nil {
+			return "⚠︎", label + ": bind failed", tunnelActionStart
+		}
+
 		return "○", label, tunnelActionStart
 	}
 

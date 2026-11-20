@@ -147,6 +147,17 @@ func (p *Pool) Commit(pd *Pending) (*upstream.Registry, []upstream.Dialer) {
 	return upstream.NewRegistryFrom(byName), released
 }
 
+// Discard closes the dialers that Prepare built into pd without installing
+// them, for an apply that fails or is abandoned after a successful
+// Prepare. A nil pd does nothing.
+func (p *Pool) Discard(pd *Pending) {
+	if pd == nil {
+		return
+	}
+
+	_ = closeAll(slicesOf(pd.built))
+}
+
 // Clear empties the pool and returns every dialer for the caller to
 // close.
 func (p *Pool) Clear() []upstream.Dialer {

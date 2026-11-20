@@ -173,3 +173,28 @@ func TestPool_ClearAndClose(t *testing.T) {
 		t.Fatalf("Clear after Close returned %d dialers", len(got))
 	}
 }
+
+func TestPool_Discard(t *testing.T) {
+	b := &fakeBuild{}
+	p := supervisor.NewPool(b.build)
+
+	cfg := baseConfig()
+
+	pd, err := p.Prepare(cfg, supervisor.Diff(nil, cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.Discard(pd)
+	p.Discard(nil)
+
+	for _, d := range b.built {
+		if !d.closed {
+			t.Fatalf("Discard left %q open", d.name)
+		}
+	}
+
+	if _, ok := p.Get("vpn"); ok {
+		t.Fatal("Discard installed a dialer")
+	}
+}

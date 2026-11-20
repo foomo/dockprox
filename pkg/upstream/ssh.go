@@ -84,6 +84,12 @@ func (d *SSHDialer) Connect(ctx context.Context) error {
 // asked for this connection, so a via upstream that can be brought up
 // explicitly (a VPN) is brought up too.
 func (d *SSHDialer) Up(ctx context.Context) error {
+	// A done ctx (a released dialer, a cancelled click) must not clear a
+	// Down the user left on the via.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if u, ok := d.via.(interface {
 		Up(ctx context.Context) error
 	}); ok {

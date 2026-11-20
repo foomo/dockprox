@@ -261,6 +261,14 @@ func (t *Tray) rebuildMenu() {
 		menu.Add(fmt.Sprintf("⚠️ %s", snap.LastError)).SetEnabled(false)
 	}
 
+	if !snap.LastApply.At.IsZero() {
+		menu.Add(fmt.Sprintf("Applied %s: %s", snap.LastApply.At.Format("15:04"), snap.LastApply.Summary)).SetEnabled(false)
+	}
+
+	if snap.ConfigError != nil {
+		menu.Add(fmt.Sprintf("⚠️ Config not applied: %s", snap.ConfigError)).SetEnabled(false)
+	}
+
 	// Tun mode needs a sudoers drop-in, and Start fails for lack of it.
 	// Install it one-time through the macOS authorization dialog, then
 	// Start again.
@@ -400,6 +408,22 @@ func (t *Tray) rebuildMenu() {
 
 	settings.Add("↺ Restart").OnClick(func(_ *application.Context) {
 		t.runBusy("restart", t.ctrl.Restart)
+	}).SetEnabled(snap.State == StateRunning)
+
+	// Applies the saved file without a restart; only what changed is
+	// rebuilt, so unrelated ssh and VPN sessions stay up.
+	settings.Add("⟳ Apply config").OnClick(func(_ *application.Context) {
+		t.runBusy("apply config", func() error {
+			b, err := os.ReadFile(snap.ConfigPath)
+			if err != nil {
+				t.ctrl.SetConfigError(err)
+				return err
+			}
+
+			_, err = t.ctrl.ApplyBytes(b, "menu")
+
+			return err
+		})
 	}).SetEnabled(snap.State == StateRunning)
 
 	// Toggles.

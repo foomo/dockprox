@@ -222,6 +222,12 @@ func (c *Client) Resolver() *net.Resolver {
 // Up clears a Down and brings the VPN up, blocking like Get, whether or not
 // autoconnect is on.
 func (c *Client) Up(ctx context.Context) error {
+	// A done ctx means the caller gave up before this ran; leave a Down in
+	// place rather than clearing it for a start that will not happen.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	c.held.Store(false)
 
 	_, err := c.get(ctx, true)
@@ -358,6 +364,12 @@ func (c *Client) start(ctx context.Context) (*process, error) {
 	password, err := secret.Resolve(ctx, c.password)
 	if err != nil {
 		return nil, errors.Wrap(err, "password")
+	}
+
+	// The process runs under c.ctx, not ctx, so check the caller here: a
+	// start nobody waits for any more must not touch routes or spawn.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	c.clearStaleRoute()
