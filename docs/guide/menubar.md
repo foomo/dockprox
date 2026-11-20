@@ -1,8 +1,8 @@
 # Menu bar app (macOS)
 
-A native menu bar (tray) app ships as a separate `dockprox-menubar` binary. It runs a `dockprox` proxy in-process and
-exposes Start / Stop / Restart / Open-Chrome / Reveal-in-Finder (logs, config) / Quit from the system
-tray.
+A native menu bar (tray) app ships as a separate `dockprox-menubar` binary. It runs a `dockprox` proxy in-process,
+applies changes to its config file as you save them, and exposes Start / Stop / Restart / Apply config / Open-Chrome /
+Reveal-in-Finder (logs, config) / Quit from the system tray.
 
 ::: info Platform The menu bar app is **macOS only** (Wails-backed, requires cgo + macOS SDK). It is not part of the
 standard `dockprox` release archives — build it locally on a Mac.
@@ -63,26 +63,26 @@ Parent directories are created as needed.
 
 ## Logging
 
-Logs are written to `logFile` if set in the config, otherwise to the OS cache dir:
-`~/Library/Caches/org.foomo.dockprox/dockprox.log`.
+The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.dockprox/dockprox.log`; it ignores
+`logFile` from the config.
 
 ## Tray actions
 
 | Action | Effect |
 |--------|--------|
 | **Version** (top item)      | Shows the running app version. Click to open the GitHub releases page.                                                                                                                            |
-| *(listener rows)*           | Grouped with the proxy address: one row per listener, e.g. `◉ 127.0.0.1:1080 → bastion` (SOCKS5, pinned), `◉ 127.0.0.1:1090` (SOCKS5, routes by rules) or `◉ 127.0.0.1:5432 → db.internal:5432 via bastion` (TCP forward). Click a listening one (`◉`) to stop it, or a stopped one (`○`) to start it, independently of the main proxy. |
+| *(listener rows)*           | Grouped with the proxy address: one row per listener, e.g. `◉ 127.0.0.1:1080 → bastion` (SOCKS5, pinned), `◉ 127.0.0.1:1090` (SOCKS5, routes by rules) or `◉ 127.0.0.1:5432 → db.internal:5432 via bastion` (TCP forward). Click a listening one (`◉`) to stop it, or a stopped one (`○`) to start it, independently of the main proxy. A listener whose address was taken when a config change bound it shows `⚠︎ … bind failed`; click it to retry. |
 | *(upstream rows)*           | Next block: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh): connected`. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected / connecting one to disconnect — see [Upstream connection](#upstream-connection). |
 | *(forward rows)*            | Same block: one row per `forward` upstream with its fixed `addr`, e.g. `◉ staging (forward): 127.0.0.1:8443`. Read-only — see [Forward status](#forward-status). |
 | **Settings → Chrome Sandbox** | Launch an isolated Chrome instance pointed at the proxy (see [Isolated Chrome](#isolated-chrome)). Only enabled while the proxy is running. |
 | **Settings → Start / Stop** | Start the in-process proxy with the resolved config, or stop it. |
-| **Settings → Restart** | Stop, reload the config from disk, and start again. Disabled while the proxy is not running. |
+| *(status rows)*             | Under the version, when there is something to show: `Applied 14:02: rules changed` after the last config change, and `⚠️ Config not applied: …` while the running config differs from the file — see [Config changes](#config-changes). |
+| **Settings → Restart** | Stop, reload the config from disk, and start again. Every ssh and VPN session is cut. Disabled while the proxy is not running. |
+| **Settings → Apply config** | Read the config file and apply it now, the same way a save does — see [Config changes](#config-changes). Disabled while the proxy is not running. |
 | **Settings → Autoconnect** | On (default): an `ssh` or `openconnect` upstream connects on demand when a request, listener or `via` needs it. Off: requests only use connections that are already up; opening one takes a click on its row. Saved in `~/Library/Application Support/dockprox/settings.json`. |
 | **Settings → Start at Login** | Toggle launching the app automatically at login — needed since dockprox must be running for a system-wide proxy setup to reach anything. |
 | **Settings → Reveal logs / config in Finder** | Open the log file (see [Logging](#logging)) or the resolved config file in Finder. |
 | **Quit**                    | Stop the proxy and exit the app.                                                                                                                                                                  |
-
-Edit the resolved config file with any editor and use **Restart** to apply changes — there is no live-reload.
 
 Listener and upstream rows are disabled while the main proxy is not running.
 
@@ -102,6 +102,7 @@ Listener and upstream rows are disabled while the main proxy is not running.
 ├────────────────────────────────────────┤├────────────────────────────────────────┤
 │ ⏏︎ Quit                                 ││ ⏹︎ Stop                                 │
 └────────────────────────────────────────┘│ ↺ Restart                              │
+                                          │ ⟳ Apply config                         │
                                           ├────────────────────────────────────────┤
                                           │ ☑︎ Autoconnect                          │
                                           │ □ Start at Login                       │
@@ -110,6 +111,34 @@ Listener and upstream rows are disabled while the main proxy is not running.
                                           │ ↗ Reveal config in Finder              │
                                           └────────────────────────────────────────┘
 ```
+
+## Config changes
+
+Edit the resolved config file with any editor. The app watches it (and the target of a symlinked config) and applies
+each save once the file has been quiet for 300 ms. Only what changed is rebuilt, so ssh and VPN sessions that the change
+does not touch stay up and ask for no new approval:
+
+| Change                                   | Effect                                                                                                                                                                         |
+|------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Rule added, edited, removed or reordered | The next request uses the new rules. Open connections keep their route.                                                                                                        |
+| Upstream changed                         | That upstream is rebuilt, and so are `ssh` upstreams that use it as `via`. Their sessions are cut; listeners pinned to them are rebound. A cut session reconnects on the next request that needs it (with Autoconnect off, on a click). |
+| Upstream added                           | Built; it connects when a request needs it, as at start.                                                                                                                       |
+| Upstream removed or renamed              | The old one is closed and its sessions cut; a renamed one is built under its new name.                                                                                          |
+| Listener added, removed or changed       | Only that listener is bound, closed or rebound. Connections it already accepted keep working.                                                                                  |
+| Main `listen` changed                    | The proxy moves to the new address; accepted connections keep working. Point clients at the new address.                                                                       |
+| `logLevel` changed                       | Applies at once.                                                                                                                                                                |
+| `logFile` changed                        | Ignored by the menu bar app — see [Logging](#logging).                                                                                                                          |
+| `chrome` changed                         | Used at the next **Chrome Sandbox** launch.                                                                                                                                     |
+
+After each change the menu shows a row such as `Applied 14:02: rules changed, upstream vpn replaced, 1 session(s) cut`.
+
+A file that does not load (a YAML or validation error) or that was deleted changes nothing: the proxy keeps running the
+last good config, and the menu shows `⚠️ Config not applied: …` with the error until a valid save. The same row appears
+when part of a change failed, such as a listener whose address is taken.
+
+**Settings → Apply config** applies the file by hand, for example after fixing the cause of a failed part.
+**Restart** still rebuilds everything from scratch. While the proxy is stopped, saves are not applied; **Start** reads
+the file.
 
 ## Upstream connection
 
@@ -239,7 +268,7 @@ returns after every rebuild. Going through `open` hands the launch to LaunchServ
 bundle and no permission is needed.
 :::
 
-Changes take effect after **Restart**, which reloads the config from disk.
+Changes to the `chrome` section apply at the next **Chrome Sandbox** launch; saving the config is enough.
 
 ::: warning Incognito and the profile
 `--incognito` still uses the `--user-data-dir` above, but discards session state on exit — so logins do not persist
