@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"os"
 	"os/signal"
@@ -12,6 +13,7 @@ import (
 	"github.com/foomo/dockprox/internal/menubar"
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/secret"
+	"github.com/pkg/errors"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -75,6 +77,23 @@ func run(cfgPath string) error {
 
 	menubar.NewTray(app, ctrl, logger, logPath)
 
+	// Watch the config file whether or not Start succeeds, so fixing a bad
+	// file applies it. The watcher hashes the file before Start reads it: a
+	// save in between becomes an empty plan, and Apply waits for nothing
+	// Start holds.
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+
+	watcher, err := menubar.NewWatcher(cfgPath,
+		func(b []byte) { _, _ = ctrl.ApplyBytes(b, "watch") },
+		ctrl.SetConfigError,
+	)
+	if err != nil {
+		logger.Warn("watch config", "err", err)
+		ctrl.SetConfigError(errors.Wrap(err, "watch config"))
+	} else {
+		go watcher.Run(watchCtx)
+	}
+
 	// Start off the UI thread: it reads the config, validates ssh keys and
 	// binds every listener, which would otherwise leave the menu bar
 	// unresponsive for as long as that takes. The tray renders the
@@ -87,7 +106,11 @@ func run(cfgPath string) error {
 		}()
 	})
 
-	app.OnShutdown(func() { _ = ctrl.Stop() })
+	app.OnShutdown(func() {
+		watchCancel()
+
+		_ = ctrl.Stop()
+	})
 
 	sigCh := make(chan os.Signal, 1)
 
