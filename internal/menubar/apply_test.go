@@ -273,24 +273,13 @@ func (h *harness) tunnel(name string) menubar.TunnelStatus {
 	return menubar.TunnelStatus{}
 }
 
-// ports returns n distinct free addresses. All are held until the last is
-// taken, so two calls cannot return the same port, as back-to-back
-// freePort calls can.
+// ports returns n distinct free addresses; see freePort.
 func ports(t *testing.T, n int) []string {
 	t.Helper()
 
-	lns := make([]net.Listener, n)
 	out := make([]string, n)
-
-	for i := range n {
-		ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-
-		lns[i], out[i] = ln, ln.Addr().String()
-	}
-
-	for _, ln := range lns {
-		require.NoError(t, ln.Close())
+	for i := range out {
+		out[i] = freePort(t)
 	}
 
 	return out

@@ -8,9 +8,11 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -128,16 +130,48 @@ rules:
 
 // freePort returns a currently-unused loopback TCP address suitable for a
 // fixed (non-:0) test listener.
+// handedOut records the ports freePort returned, so it never returns one
+// twice in a test binary.
+var (
+	handedOutMu sync.Mutex
+	handedOut   = map[int]bool{}
+)
+
+// freePort returns a free 127.0.0.1 address that the test may bind,
+// release and bind again. It picks from 20000-31999, below the ephemeral
+// ranges of Linux (32768+) and macOS (49152+): a port from "127.0.0.1:0"
+// can be taken as the local port of an outgoing connection between the
+// release and the rebind, failing the rebind with "address already in use".
 func freePort(t *testing.T) string {
 	t.Helper()
 
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
+	handedOutMu.Lock()
+	defer handedOutMu.Unlock()
 
-	addr := ln.Addr().String()
-	require.NoError(t, ln.Close())
+	for range 1000 {
+		port := 20000 + mrand.IntN(12000)
 
-	return addr
+		if handedOut[port] {
+			continue
+		}
+
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+
+		ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
+		if err != nil {
+			continue
+		}
+
+		require.NoError(t, ln.Close())
+
+		handedOut[port] = true
+
+		return addr
+	}
+
+	t.Fatal("no free port in 20000-31999")
+
+	return ""
 }
 
 func newTestLogger() *log.Logger {
