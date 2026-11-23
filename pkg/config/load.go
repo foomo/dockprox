@@ -60,13 +60,60 @@ func LoadStdin() (*Config, error) {
 	return Load(os.Stdin)
 }
 
+// LoadRawBytes parses YAML from buf without merging it over Defaults and
+// without Validate, so fields the file omits stay empty. It still rejects a
+// missing or unsupported version and the removed socks5Listen.
+func LoadRawBytes(buf []byte) (*Config, error) {
+	k := koanf.New(".")
+	if err := k.Load(rawbytes.Provider(buf), yaml.Parser()); err != nil {
+		return nil, errors.Wrap(err, "parse yaml")
+	}
+
+	return parseRaw(k)
+}
+
+// WithDefaults returns a copy of raw with the fields it leaves empty set
+// from Defaults. Nested values are shared with raw.
+func WithDefaults(raw *Config) *Config {
+	c := *raw
+	d := Defaults()
+
+	if c.Version == 0 {
+		c.Version = d.Version
+	}
+
+	if c.Listen == "" {
+		c.Listen = d.Listen
+	}
+
+	if c.LogLevel == "" {
+		c.LogLevel = d.LogLevel
+	}
+
+	return &c
+}
+
 func finalize(k *koanf.Koanf) (*Config, error) {
-	// Checked on the raw keys: Defaults would otherwise mask a missing version.
+	raw, err := parseRaw(k)
+	if err != nil {
+		return nil, err
+	}
+
+	c := WithDefaults(raw)
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+
+	return c, nil
+}
+
+func parseRaw(k *koanf.Koanf) (*Config, error) {
+	// Checked on the raw keys: a zero Version could also mean "unset".
 	if !k.Exists("version") {
 		return nil, errors.Errorf("version: required, add `version: %d`", Version)
 	}
 
-	c := Defaults()
+	c := &Config{}
 	if err := k.UnmarshalWithConf("", c, koanf.UnmarshalConf{Tag: "yaml"}); err != nil {
 		return nil, errors.Wrap(err, "unmarshal")
 	}
@@ -82,10 +129,6 @@ func finalize(k *koanf.Koanf) (*Config, error) {
 			return nil, errors.Errorf(
 				"upstreams.%s.socks5Listen: removed, add `listeners: [{listen: ..., upstream: %s}]` instead", name, name)
 		}
-	}
-
-	if err := c.Validate(); err != nil {
-		return nil, err
 	}
 
 	return c, nil
