@@ -1,0 +1,32 @@
+//go:build darwin || server
+
+package menubar
+
+import (
+	"context"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// Services returns the services the window binds to. The Wails bindings
+// generator finds them through the application.NewService calls.
+func Services(cfg *ConfigService, log *LogService) []application.Service {
+	return []application.Service{
+		application.NewService(cfg),
+		application.NewService(log),
+	}
+}
+
+// ServiceStartup starts sending new log lines to the window.
+func (l *LogService) ServiceStartup(context.Context, application.ServiceOptions) error {
+	l.start()
+
+	return nil
+}
+
+// ServiceShutdown stops sending log lines.
+func (l *LogService) ServiceShutdown() error {
+	l.shutdown()
+
+	return nil
+}

@@ -53,12 +53,12 @@ type Cost struct {
 
 // CostItem is one ssh or openconnect session a change closes.
 type CostItem struct {
-	Upstream string
+	Upstream string `json:"upstream"`
 	// State is the session's state, such as "connected".
-	State string
+	State string `json:"state"`
 	// Reason is "changed", "via changed" or "removed"; a rename shows as
 	// "removed".
-	Reason string
+	Reason string `json:"reason"`
 }
 
 // PlanApply reports what applying cfg would change and which live sessions

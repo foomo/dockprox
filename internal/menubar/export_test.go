@@ -28,3 +28,14 @@ func SetBeforeRoutesStoreForTest(c *ProxyController, fn func()) {
 	c.beforeRoutesStore = fn
 	c.opMu.Unlock()
 }
+
+// FlushLogsForTest sends the log lines written since the last batch, as
+// the batch ticker does.
+func FlushLogsForTest(l *LogService) { l.flush() }
+
+// StartLogsForTest starts the batch ticker; the returned function stops it.
+func StartLogsForTest(l *LogService) func() {
+	l.start()
+
+	return l.shutdown
+}
