@@ -9,6 +9,8 @@
 *.log
 bin/
 dist/
+# the menubar window's embedded frontend; its own .gitignore keeps only the placeholder
+!internal/menubar/frontend/dist/
 tmp/
 
 ## Git

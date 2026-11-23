@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"flag"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -56,10 +57,16 @@ func run(cfgPath string) error {
 		return err
 	}
 
-	logger := log.NewWithOptions(logWriter, log.Options{ReportTimestamp: true})
+	// The window's log page reads every line the logger writes from an
+	// in-memory ring.
+	emitter := menubar.NewEmitter()
+	logSvc, logHooks := menubar.NewLogService(emitter)
+
+	logger := log.NewWithOptions(io.MultiWriter(logWriter, logHooks.Writer), log.Options{ReportTimestamp: true})
 	log.SetDefault(logger)
 
 	ctrl := menubar.New(cfgPath, logger)
+	cfgSvc, cfgHooks := menubar.NewConfigService(ctrl, cfgPath, emitter)
 
 	settings, err := menubar.LoadSettings(menubar.SettingsPath())
 	if err != nil {
@@ -68,31 +75,37 @@ func run(cfgPath string) error {
 
 	ctrl.SetAutoconnect(settings.AutoconnectOn())
 
+	// Watch the config file whether or not Start succeeds, so fixing a bad
+	// file applies it. The watcher hashes the file before Start reads it: a
+	// save in between becomes an empty plan, and Apply waits for nothing
+	// Start holds. The config service applies what it reports, including
+	// the window's own saves.
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+
+	watcher, err := menubar.NewWatcher(cfgPath, cfgHooks.OnChange, ctrl.SetConfigError)
+	if err != nil {
+		logger.Warn("watch config", "err", err)
+		ctrl.SetConfigError(errors.Wrap(err, "watch config"))
+		cfgHooks.NoWatcher()
+	} else {
+		go watcher.Run(watchCtx)
+	}
+
 	app := application.New(application.Options{
 		Name: "Dockprox",
 		Mac: application.MacOptions{
 			ActivationPolicy: application.ActivationPolicyAccessory,
 		},
+		Services: menubar.Services(cfgSvc, logSvc),
+		Assets:   application.AssetOptions{Handler: menubar.AssetHandler()},
 	})
 
-	menubar.NewTray(app, ctrl, logger, logPath)
+	emitter.Bind(app.Event.Emit)
 
-	// Watch the config file whether or not Start succeeds, so fixing a bad
-	// file applies it. The watcher hashes the file before Start reads it: a
-	// save in between becomes an empty plan, and Apply waits for nothing
-	// Start holds.
-	watchCtx, watchCancel := context.WithCancel(context.Background())
+	win := menubar.NewWindow(app)
+	logHooks.SetVisible(win.Visible)
 
-	watcher, err := menubar.NewWatcher(cfgPath,
-		func(b []byte) { _, _ = ctrl.ApplyBytes(b, "watch") },
-		ctrl.SetConfigError,
-	)
-	if err != nil {
-		logger.Warn("watch config", "err", err)
-		ctrl.SetConfigError(errors.Wrap(err, "watch config"))
-	} else {
-		go watcher.Run(watchCtx)
-	}
+	menubar.NewTray(app, ctrl, logger, logPath, win)
 
 	// Start off the UI thread: it reads the config, validates ssh keys and
 	// binds every listener, which would otherwise leave the menu bar

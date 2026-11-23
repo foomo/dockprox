@@ -71,10 +71,23 @@ build:
 	@rm -f bin/dockprox
 	@go build -o bin/dockprox cmd/dockprox/dockprox.go
 
+.PHONY: build.frontend
+## Build the menubar config window's frontend (internal/menubar/frontend/dist)
+build.frontend:
+	@echo "〉bun build internal/menubar/frontend"
+	@find internal/menubar/frontend/dist -mindepth 1 ! -name placeholder.html ! -name .gitignore -exec rm -rf {} +
+	@cd internal/menubar/frontend && bun install --frozen-lockfile && bun run build
+
+.PHONY: test.frontend
+## Run the menubar config window's frontend tests
+test.frontend:
+	@echo "〉bun test internal/menubar/frontend"
+	@cd internal/menubar/frontend && bun install --frozen-lockfile && bun test
+
 .PHONY: build.menubar
 build.menubar: VERSION ?= $(shell git describe --tags --always --dirty)
 ## Build macOS menubar app binary (darwin only)
-build.menubar:
+build.menubar: build.frontend
 ifeq ($(shell uname),Darwin)
 	@echo "〉go build bin/dockprox-menubar"
 	@rm -f bin/dockprox-menubar

@@ -66,14 +66,17 @@ type foreground struct {
 	app    *application.App
 	logger *log.Logger
 	active chan struct{}
+	// visible reports whether the config window is shown; the app then
+	// stays in front after an approval.
+	visible func() bool
 
 	mu        sync.Mutex
 	pending   int
 	activated bool
 }
 
-func newForeground(app *application.App, logger *log.Logger) *foreground {
-	f := &foreground{app: app, logger: logger, active: make(chan struct{}, 1)}
+func newForeground(app *application.App, logger *log.Logger, visible func() bool) *foreground {
+	f := &foreground{app: app, logger: logger, active: make(chan struct{}, 1), visible: visible}
 
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) {
 		select {
@@ -113,6 +116,11 @@ func (f *foreground) set(pending bool) {
 	if f.pending == 0 && f.activated {
 		f.activated = false
 
+		if f.visible() {
+			f.logger.Debug("foreground stays: window visible")
+			return
+		}
+
 		f.logger.Debug("foreground hide")
 		application.InvokeAsync(f.app.Hide)
 	}
@@ -128,7 +136,7 @@ func (f *foreground) activate() {
 	start := time.Now()
 	res := make(chan int, 1)
 
-	application.InvokeAsync(func() { res <- int(C.activateApp()) })
+	application.InvokeAsync(func() { res <- activateApp() })
 
 	timer := time.NewTimer(activationWait)
 	defer timer.Stop()
@@ -160,6 +168,12 @@ func (f *foreground) activate() {
 	}
 
 	f.logger.Debug("foreground activate", "via", via, "became", became, "dur", time.Since(start), "frontmost", frontmost())
+}
+
+// activateApp brings the app to the front; see the C function. Call it on
+// the main thread.
+func activateApp() int {
+	return int(C.activateApp())
 }
 
 // frontmost reports which app macOS considers frontmost, for the log.

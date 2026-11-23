@@ -6,4 +6,21 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
-Object.freeze($Create.Events);
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as menubar$0 from "../../../../foomo/dockprox/internal/menubar/models.js";
+
+function configure() {
+    Object.freeze(Object.assign($Create.Events, {
+        "config:changed": $$createType0,
+        "log:lines": $$createType1,
+        "status": $$createType2,
+    }));
+}
+
+// Private type creation functions
+const $$createType0 = menubar$0.Applied.createFrom;
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = menubar$0.StatusView.createFrom;
+
+configure();

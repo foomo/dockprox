@@ -97,6 +97,11 @@ jobs:
           app_id: ${{ secrets.TOKEN_APP_ID }}
           private_key: ${{ secrets.TOKEN_APP_PRIVATE_KEY }}
 
+      - name: Build frontend
+        run: |
+          make build.frontend
+          test -f internal/menubar/frontend/dist/index.html
+
       - name: Build .app bundles
         env:
           VERSION: ${{ github.ref_name }}

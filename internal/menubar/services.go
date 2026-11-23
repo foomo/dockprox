@@ -8,6 +8,12 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+func init() {
+	application.RegisterEvent[Applied](EventConfigChanged)
+	application.RegisterEvent[StatusView](EventStatus)
+	application.RegisterEvent[[]string](EventLogLines)
+}
+
 // Services returns the services the window binds to. The Wails bindings
 // generator finds them through the application.NewService calls.
 func Services(cfg *ConfigService, log *LogService) []application.Service {

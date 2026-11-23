@@ -34,6 +34,7 @@ const blinkInterval = 500 * time.Millisecond
 type Tray struct {
 	app     *application.App
 	systray *application.SystemTray
+	win     *Window
 	ctrl    *ProxyController
 	logger  *log.Logger
 	logPath string
@@ -57,16 +58,17 @@ type Tray struct {
 
 // NewTray creates the system tray and wires it to the controller.
 // The tray rebuilds its menu and icon whenever the controller's state changes.
-func NewTray(app *application.App, ctrl *ProxyController, logger *log.Logger, logPath string) *Tray {
+func NewTray(app *application.App, ctrl *ProxyController, logger *log.Logger, logPath string, win *Window) *Tray {
 	t := &Tray{
 		app:     app,
 		systray: app.SystemTray.New(),
+		win:     win,
 		ctrl:    ctrl,
 		logger:  logger,
 		logPath: logPath,
 	}
 
-	ctrl.OnApproval(newForeground(app, logger).set)
+	ctrl.OnApproval(newForeground(app, logger, win.Visible).set)
 
 	t.refreshAutostart()
 	t.applyIcon(ctrl.Snapshot())
@@ -378,6 +380,10 @@ func (t *Tray) rebuildMenu() {
 	// Everything that is not a listener or upstream lives in Settings, so
 	// the top level stays a status view.
 	menu.AddSeparator()
+
+	menu.Add("Open window…").OnClick(func(_ *application.Context) {
+		t.win.Show()
+	})
 
 	settings := menu.AddSubmenu("⚙︎ Settings")
 
