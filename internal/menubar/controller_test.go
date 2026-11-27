@@ -321,7 +321,7 @@ func TestController_StartWithSSHTunnelWaitsForUpstream(t *testing.T) {
 
 	ups := ctrl.Snapshot().Upstreams
 	require.Len(t, ups, 1)
-	assert.Equal(t, menubar.UpstreamStatus{Name: "jump", Type: "ssh", ConnState: sshclient.ConnUnknown}, ups[0],
+	assert.Equal(t, menubar.UpstreamStatus{Name: "jump", Type: "ssh", Target: "bastion.invalid", ConnState: sshclient.ConnUnknown}, ups[0],
 		"no dial has happened yet")
 }
 

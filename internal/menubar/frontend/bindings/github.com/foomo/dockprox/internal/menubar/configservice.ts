@@ -33,12 +33,31 @@ export function Load(): $CancellablePromise<$models.Draft> {
 }
 
 /**
+ * OpenConfigFile opens the config file in the default text editor.
+ */
+export function OpenConfigFile(): $CancellablePromise<void> {
+    return $Call.ByID(2893247231);
+}
+
+/**
+ * PinHostKey writes fingerprint as the ssh upstream's hostKey and changes
+ * nothing else, so its next connect trusts that key. hash is the draft's
+ * hash; a stale one returns ChangedOnDisk. Rebuilding the upstream cuts
+ * its session, which the caller asked for.
+ */
+export function PinHostKey(name: string, fingerprint: string, hash: string): $CancellablePromise<$models.SaveResult> {
+    return $Call.ByID(3755990535, name, fingerprint, hash).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * Preview reports what saving the draft would change in the running proxy
  * and which sessions it would cut.
  */
 export function Preview(d: $models.Draft): $CancellablePromise<$models.Preview> {
     return $Call.ByID(2371024209, d).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -51,7 +70,7 @@ export function Preview(d: $models.Draft): $CancellablePromise<$models.Preview> 
  */
 export function Save(d: $models.Draft, ack: string[]): $CancellablePromise<$models.SaveResult> {
     return $Call.ByID(3164901234, d, ack).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType1($result);
     });
 }
 
@@ -68,7 +87,7 @@ export function Schema(): $CancellablePromise<json$0.RawMessage> {
  */
 export function SetLogLevel(level: string, hash: string): $CancellablePromise<$models.SaveResult> {
     return $Call.ByID(2478930129, level, hash).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType1($result);
     });
 }
 
@@ -94,8 +113,8 @@ export function Validate(d: $models.Draft): $CancellablePromise<config$0.FieldEr
 
 // Private type creation functions
 const $$createType0 = $models.Draft.createFrom;
-const $$createType1 = $models.Preview.createFrom;
-const $$createType2 = $models.SaveResult.createFrom;
+const $$createType1 = $models.SaveResult.createFrom;
+const $$createType2 = $models.Preview.createFrom;
 const $$createType3 = $models.StatusView.createFrom;
 const $$createType4 = config$0.FieldError.createFrom;
 const $$createType5 = $Create.Array($$createType4);

@@ -12,6 +12,7 @@ import type * as menubar$0 from "../../../../foomo/dockprox/internal/menubar/mod
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "check:progress": menubar$0.CheckProgress;
             "config:changed": menubar$0.Applied;
             "log:lines": string[];
             "status": menubar$0.StatusView;

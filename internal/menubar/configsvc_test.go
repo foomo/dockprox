@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -474,8 +475,11 @@ func TestConfigService_StatusStoppedReadsFile(t *testing.T) {
 		ConfigPath:  env.path,
 		Autoconnect: true,
 		FromFile:    true,
-		Upstreams:   []menubar.UpstreamView{{Name: "bastion", Type: "ssh"}, {Name: "vpn", Type: "openconnect"}},
-		Forwards:    []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}},
+		Upstreams: []menubar.UpstreamView{
+			{Name: "bastion", Type: "ssh", Target: "bastion.example.com"},
+			{Name: "vpn", Type: "openconnect", Target: "vpn.example.com"},
+		},
+		Forwards: []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}},
 		Tunnels: []menubar.TunnelView{
 			{Listen: "127.0.0.1:1080", Target: "db.internal:5432"},
 			{Listen: "127.0.0.1:1081", Upstream: "bastion"},
@@ -502,7 +506,7 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 		ListenAddr: "127.0.0.1:8888",
 		StartedAt:  time.Date(2026, 11, 27, 14, 2, 0, 0, time.UTC),
 		Upstreams: []menubar.UpstreamStatus{
-			{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnAwaitingApproval},
+			{Name: "bastion", Type: "ssh", Target: "bastion.example.com", ConnState: sshclient.ConnAwaitingApproval},
 			{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnDisconnected, Err: errors.New("login failed")},
 		},
 		Forwards: []menubar.ForwardStatus{{Name: "db", Addr: "127.0.0.1:5432"}},
@@ -517,13 +521,54 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:8888", v.ListenAddr)
 	assert.Equal(t, "2026-11-27T14:02:00Z", v.AppliedAt)
 	assert.Equal(t, []menubar.UpstreamView{
-		{Name: "bastion", Type: "ssh", State: "awaiting approval"},
-		{Name: "vpn", Type: "openconnect", State: "disconnected", Error: "login failed"},
+		{Name: "bastion", Type: "ssh", Target: "bastion.example.com", State: "awaiting approval"},
+		{
+			Name: "vpn", Type: "openconnect", State: "disconnected", Error: "login failed",
+			Failure: &menubar.Failure{Kind: menubar.FailOther, Detail: "login failed"},
+		},
 	}, v.Upstreams)
 	assert.Equal(t, []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}}, v.Forwards)
 	assert.Equal(t, []menubar.TunnelView{
 		{Listen: "127.0.0.1:1081", Upstream: "bastion", State: "stopped", Error: "address in use"},
 	}, v.Tunnels)
+}
+
+const pinConfig = `version: 1
+upstreams:
+  bastion:
+    type: ssh # jumphost
+    host: bastion.example.com
+    user: me
+    keyFile: /dev/null
+  proxy:
+    type: socks5
+    addr: "127.0.0.1:1080"
+rules:
+  - match: "*.example.com"
+    upstream: bastion
+  - match: "*.example.org"
+    upstream: proxy
+`
+
+func TestConfigService_PinHostKey(t *testing.T) {
+	env := newSvc(t, pinConfig, menubar.StateRunning)
+	env.ctrl.cost = []menubar.CostItem{{Upstream: "bastion"}}
+	fp := "SHA256:" + strings.Repeat("B", 43)
+
+	res, err := env.svc.PinHostKey("bastion", fp, hashString(pinConfig))
+	require.NoError(t, err)
+	require.Empty(t, res.Errors)
+	assert.Empty(t, res.Confirm, "the pinned upstream's session is acknowledged")
+	assert.NotEmpty(t, res.Hash)
+	assert.Contains(t, env.file(t), "    keyFile: /dev/null\n    hostKey: "+fp+"\n")
+	assert.Contains(t, env.file(t), "type: ssh # jumphost")
+
+	_, err = env.svc.PinHostKey("proxy", fp, res.Hash)
+	require.Error(t, err)
+
+	res, err = env.svc.PinHostKey("bastion", fp, "stale")
+	require.NoError(t, err)
+	assert.True(t, res.ChangedOnDisk)
 }
 
 func TestConfigService_SetLogLevel(t *testing.T) {

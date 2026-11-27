@@ -96,8 +96,9 @@ func run(cfgPath string) error {
 		Mac: application.MacOptions{
 			ActivationPolicy: application.ActivationPolicyAccessory,
 		},
-		Services: menubar.Services(cfgSvc, logSvc, menubar.NewControlService(ctrl)),
-		Assets:   application.AssetOptions{Handler: menubar.AssetHandler()},
+		Services: menubar.Services(cfgSvc, logSvc, menubar.NewControlService(ctrl),
+			menubar.NewCheckService(ctrl, cfgPath, emitter)),
+		Assets: application.AssetOptions{Handler: menubar.AssetHandler()},
 	})
 
 	emitter.Bind(app.Event.Emit)

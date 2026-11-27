@@ -1,5 +1,7 @@
 package menubar
 
+import "time"
+
 // CloseProxyListenerForTest closes the running proxy's listener while the
 // run's context is live, so its Serve returns an accept error: an
 // unexpected proxy exit.
@@ -39,3 +41,6 @@ func StartLogsForTest(l *LogService) func() {
 
 	return l.shutdown
 }
+
+// SetHopTimeoutForTest shortens a CheckService's hop timeout.
+func SetHopTimeoutForTest(s *CheckService, d time.Duration) { s.hopTimeout = d }

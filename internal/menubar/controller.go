@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"maps"
+	"net/url"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -146,6 +147,8 @@ type UpstreamStatus struct {
 	// Type is the config type, config.UpstreamSSH or
 	// config.UpstreamOpenConnect.
 	Type string
+	// Target is what it connects to: the ssh host or the VPN server.
+	Target string
 	// ConnState is the connection state. ConnUnknown means not connected:
 	// never dialled, or disconnected from the menu.
 	ConnState sshclient.ConnState
@@ -517,6 +520,23 @@ func (c *ProxyController) Restart() error {
 
 	return c.Start()
 }
+
+// RunningConfig returns the config the proxy runs, or nil when it is not
+// running. The caller must not change it.
+func (c *ProxyController) RunningConfig() *config.Config {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.state != StateRunning {
+		return nil
+	}
+
+	return c.cfg
+}
+
+// Router returns the router the proxy dials through, so a check takes the
+// same path as a request.
+func (c *ProxyController) Router() upstream.Router { return c.routes }
 
 // Autoconnect reports whether connections open on demand.
 func (c *ProxyController) Autoconnect() bool { return !c.manualOnly.Load() }
@@ -1117,6 +1137,19 @@ func connNames(cfg *config.Config) []string {
 	return out
 }
 
+// upstreamTarget names what an ssh or openconnect upstream connects to.
+func upstreamTarget(u config.Upstream) string {
+	if u.Type == config.UpstreamOpenConnect {
+		if p, err := url.Parse(u.Server); err == nil && p.Host != "" {
+			return p.Host
+		}
+
+		return u.Server
+	}
+
+	return u.Host
+}
+
 // isConnType reports whether an upstream of config type typ holds a
 // connection the menu can open and close.
 func isConnType(typ string) bool {
@@ -1130,7 +1163,8 @@ func (c *ProxyController) upstreamStatusLocked() []UpstreamStatus {
 	out := make([]UpstreamStatus, 0, len(names))
 
 	for _, name := range names {
-		st := UpstreamStatus{Name: name, Type: c.cfg.Upstreams[name].Type}
+		u := c.cfg.Upstreams[name]
+		st := UpstreamStatus{Name: name, Type: u.Type, Target: upstreamTarget(u)}
 
 		// State and LastError are lock-free reads, so they may run under
 		// c.mu.

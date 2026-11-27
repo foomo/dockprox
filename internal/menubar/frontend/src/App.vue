@@ -3,7 +3,7 @@
 // sections, and the section's page. Every page but Overview edits the one
 // config draft, saved from the bar on top.
 import { Events } from "@wailsio/runtime";
-import { nextTick, onMounted, onUnmounted, ref } from "vue";
+import { nextTick, onMounted, onUnmounted, provide, ref } from "vue";
 import { ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ListPage from "./ListPage.vue";
@@ -20,6 +20,7 @@ const root = ref<Schema | null>(null);
 const schemaError = ref("");
 const status = ref<StatusView | null>(null);
 const d = useDraft();
+provide("draft", d);
 
 async function navigate(s: Section, anchor?: string): Promise<void> {
   section.value = s;

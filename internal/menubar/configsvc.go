@@ -2,10 +2,13 @@ package menubar
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
+	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -118,11 +121,14 @@ type StatusView struct {
 type UpstreamView struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
+	// Target is the ssh host or the VPN server.
+	Target string `json:"target,omitempty"`
 	// State is a sshclient.ConnState name; empty when FromFile.
 	State string `json:"state,omitempty"`
 	// Error is the last failed connect, cleared by a successful one and by
-	// a disconnect.
-	Error string `json:"error,omitempty"`
+	// a disconnect; Failure classifies it.
+	Error   string   `json:"error,omitempty"`
+	Failure *Failure `json:"failure,omitempty"`
 }
 
 // ForwardView is a forward upstream's fixed dial target in a StatusView.
@@ -270,6 +276,45 @@ func (s *ConfigService) SetLogLevel(level, hash string) (SaveResult, error) {
 
 		return &next
 	}, nil, nil)
+}
+
+// PinHostKey writes fingerprint as the ssh upstream's hostKey and changes
+// nothing else, so its next connect trusts that key. hash is the draft's
+// hash; a stale one returns ChangedOnDisk. Rebuilding the upstream cuts
+// its session, which the caller asked for.
+func (s *ConfigService) PinHostKey(name, fingerprint, hash string) (SaveResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var missing error
+
+	res, err := s.saveLocked(hash, func(old *config.Config) *config.Config {
+		u, ok := old.Upstreams[name]
+		if !ok || u.Type != config.UpstreamSSH {
+			missing = errors.Errorf("upstream %q: not an ssh upstream in the file", name)
+			return old
+		}
+
+		u.HostKey = fingerprint
+		next := *old
+		next.Upstreams = maps.Clone(old.Upstreams)
+		next.Upstreams[name] = u
+
+		return &next
+	}, nil, []string{name})
+
+	if missing != nil {
+		return SaveResult{}, missing
+	}
+
+	return res, err
+}
+
+// OpenConfigFile opens the config file in the default text editor.
+func (s *ConfigService) OpenConfigFile() error {
+	cmd := exec.CommandContext(context.Background(), "open", "-t", s.path) //nolint:gosec // the app's own config path
+
+	return errors.Wrap(cmd.Start(), "open config file")
 }
 
 // saveLocked runs the Save steps on the config edit returns for the file's
@@ -446,9 +491,10 @@ func (s *ConfigService) statusView(st Status) StatusView {
 	}
 
 	for _, u := range st.Upstreams {
-		uv := UpstreamView{Name: u.Name, Type: u.Type, State: u.ConnState.String()}
+		uv := UpstreamView{Name: u.Name, Type: u.Type, Target: u.Target, State: u.ConnState.String()}
 		if u.Err != nil {
-			uv.Error = u.Err.Error()
+			f := Classify(u.Err)
+			uv.Error, uv.Failure = u.Err.Error(), &f
 		}
 
 		v.Upstreams = append(v.Upstreams, uv)
@@ -490,7 +536,8 @@ func (s *ConfigService) fileConnections(v *StatusView) {
 	v.ListenAddr = cfg.Listen
 
 	for _, name := range connNames(cfg) {
-		v.Upstreams = append(v.Upstreams, UpstreamView{Name: name, Type: cfg.Upstreams[name].Type})
+		u := cfg.Upstreams[name]
+		v.Upstreams = append(v.Upstreams, UpstreamView{Name: name, Type: u.Type, Target: upstreamTarget(u)})
 	}
 
 	for _, f := range forwardStatus(cfg) {

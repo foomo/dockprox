@@ -1,11 +1,16 @@
 <script setup lang="ts">
-// OverviewPage shows the status row: the proxy's state, the fix for a
-// failed start, and changes in the file that are not applied.
+// OverviewPage shows, in order: the status row (the proxy's state, the fix
+// for a failed start, changes in the file that are not applied), Check a
+// host, Connections, and Where traffic goes.
 import { computed, ref } from "vue";
+import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
+import CheckHost from "./CheckHost.vue";
+import ConnectionsGroup from "./ConnectionsGroup.vue";
+import PathsGroup from "./PathsGroup.vue";
 import { ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
-import { type Action, type Section, type Status, actionLabel, statusRow } from "./status";
+import { type Action, type Section, actionLabel, statusRow } from "./status";
 
-const props = defineProps<{ status: Status | null }>();
+const props = defineProps<{ status: StatusView | null }>();
 // navigate opens a section, scrolled to the element with id anchor.
 const emit = defineEmits<{ navigate: [section: Section, anchor?: string] }>();
 
@@ -63,4 +68,10 @@ async function run(a: Action): Promise<void> {
       </div>
     </div>
   </section>
+
+  <template v-if="status">
+    <CheckHost :status="status" @navigate="(s, a) => emit('navigate', s, a)" />
+    <ConnectionsGroup v-if="status.upstreams.length || status.forwards.length" :status="status" @navigate="emit('navigate', $event)" />
+    <PathsGroup :status="status" @navigate="emit('navigate', $event)" />
+  </template>
 </template>

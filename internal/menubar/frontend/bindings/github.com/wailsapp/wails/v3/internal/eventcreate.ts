@@ -12,15 +12,17 @@ import * as menubar$0 from "../../../../foomo/dockprox/internal/menubar/models.j
 
 function configure() {
     Object.freeze(Object.assign($Create.Events, {
-        "config:changed": $$createType0,
-        "log:lines": $$createType1,
-        "status": $$createType2,
+        "check:progress": $$createType0,
+        "config:changed": $$createType1,
+        "log:lines": $$createType2,
+        "status": $$createType3,
     }));
 }
 
 // Private type creation functions
-const $$createType0 = menubar$0.Applied.createFrom;
-const $$createType1 = $Create.Array($Create.Any);
-const $$createType2 = menubar$0.StatusView.createFrom;
+const $$createType0 = menubar$0.CheckProgress.createFrom;
+const $$createType1 = menubar$0.Applied.createFrom;
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = menubar$0.StatusView.createFrom;
 
 configure();

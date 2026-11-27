@@ -95,6 +95,40 @@ export class AppliedItem {
 }
 
 /**
+ * CheckProgress reports which hop a test is on.
+ */
+export class CheckProgress {
+    "id": string;
+
+    /**
+     * Hop is the upstream being connected, or "" while reaching the target.
+     */
+    "hop"?: string;
+
+    /**
+     * Approval is set while Hop waits for the user to approve.
+     */
+    "approval"?: boolean;
+
+    /** Creates a new CheckProgress instance. */
+    constructor($$source: Partial<CheckProgress> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CheckProgress instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CheckProgress {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CheckProgress($$parsedSource as Partial<CheckProgress>);
+    }
+}
+
+/**
  * CostItem is one ssh or openconnect session a change closes.
  */
 export class CostItem {
@@ -179,6 +213,53 @@ export class Draft {
 }
 
 /**
+ * Failure is a classified connect or dial error.
+ */
+export class Failure {
+    "kind": string;
+
+    /**
+     * Hop is the via upstream that failed, or "" when the failure is the
+     * dialed upstream's own (or a direct dial's).
+     */
+    "hop"?: string;
+
+    /**
+     * Detail is the full error text.
+     */
+    "detail": string;
+
+    /**
+     * HostKey is set for FailHostKeyUnknown and FailHostKeyChanged.
+     */
+    "hostKey"?: HostKeyView | null;
+
+    /** Creates a new Failure instance. */
+    constructor($$source: Partial<Failure> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("detail" in $$source)) {
+            this["detail"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Failure instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Failure {
+        const $$createField3_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("hostKey" in $$parsedSource) {
+            $$parsedSource["hostKey"] = $$createField3_0($$parsedSource["hostKey"]);
+        }
+        return new Failure($$parsedSource as Partial<Failure>);
+    }
+}
+
+/**
  * ForwardView is a forward upstream's fixed dial target in a StatusView.
  * Whether it answers comes from ControlService.ProbeForwards.
  */
@@ -204,6 +285,94 @@ export class ForwardView {
     static createFrom($$source: any = {}): ForwardView {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ForwardView($$parsedSource as Partial<ForwardView>);
+    }
+}
+
+/**
+ * HostKeyView is what the host-key review sheet shows.
+ */
+export class HostKeyView {
+    "host": string;
+    "port": number;
+    "fingerprint": string;
+    "keyType": string;
+
+    /**
+     * Want lists the accepted fingerprints; empty for an unknown key.
+     */
+    "want"?: string[];
+
+    /**
+     * Source is sshclient.SourceHostKey for a pin, else the known_hosts
+     * file and line; empty for an unknown key.
+     */
+    "source"?: string;
+
+    /** Creates a new HostKeyView instance. */
+    constructor($$source: Partial<HostKeyView> = {}) {
+        if (!("host" in $$source)) {
+            this["host"] = "";
+        }
+        if (!("port" in $$source)) {
+            this["port"] = 0;
+        }
+        if (!("fingerprint" in $$source)) {
+            this["fingerprint"] = "";
+        }
+        if (!("keyType" in $$source)) {
+            this["keyType"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HostKeyView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): HostKeyView {
+        const $$createField4_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("want" in $$parsedSource) {
+            $$parsedSource["want"] = $$createField4_0($$parsedSource["want"]);
+        }
+        return new HostKeyView($$parsedSource as Partial<HostKeyView>);
+    }
+}
+
+/**
+ * PathView is one path in "Where traffic goes": an upstream and the rule
+ * patterns that send hosts through it, in rule order.
+ */
+export class PathView {
+    "upstream": string;
+    "type": string;
+    "patterns": string[];
+
+    /** Creates a new PathView instance. */
+    constructor($$source: Partial<PathView> = {}) {
+        if (!("upstream" in $$source)) {
+            this["upstream"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("patterns" in $$source)) {
+            this["patterns"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PathView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PathView {
+        const $$createField2_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("patterns" in $$parsedSource) {
+            $$parsedSource["patterns"] = $$createField2_0($$parsedSource["patterns"]);
+        }
+        return new PathView($$parsedSource as Partial<PathView>);
     }
 }
 
@@ -248,6 +417,110 @@ export class Preview {
 }
 
 /**
+ * RouteResult says where a host goes.
+ */
+export class RouteResult {
+    /**
+     * Invalid is set, and nothing else, when the input is not a target.
+     */
+    "invalid"?: string;
+
+    /**
+     * ConfigError is set when the config file does not load.
+     */
+    "configError"?: string;
+    "target": Target;
+
+    /**
+     * Rule is the matching rule; nil for direct.
+     */
+    "rule"?: RuleRef | null;
+
+    /**
+     * UpstreamType is the rule's upstream's config type.
+     */
+    "upstreamType"?: string;
+
+    /**
+     * Via is the upstream an ssh upstream reaches its bastion through.
+     */
+    "via"?: string;
+
+    /**
+     * Shadowed are the later rules that match the host too and so never
+     * apply to it.
+     */
+    "shadowed"?: RuleRef[];
+
+    /**
+     * FromFile is set when the proxy is stopped and the answer comes from
+     * the config file.
+     */
+    "fromFile"?: boolean;
+
+    /** Creates a new RouteResult instance. */
+    constructor($$source: Partial<RouteResult> = {}) {
+        if (!("target" in $$source)) {
+            this["target"] = (new Target());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RouteResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RouteResult {
+        const $$createField2_0 = $$createType8;
+        const $$createField3_0 = $$createType10;
+        const $$createField6_0 = $$createType11;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField2_0($$parsedSource["target"]);
+        }
+        if ("rule" in $$parsedSource) {
+            $$parsedSource["rule"] = $$createField3_0($$parsedSource["rule"]);
+        }
+        if ("shadowed" in $$parsedSource) {
+            $$parsedSource["shadowed"] = $$createField6_0($$parsedSource["shadowed"]);
+        }
+        return new RouteResult($$parsedSource as Partial<RouteResult>);
+    }
+}
+
+/**
+ * RuleRef is a rule by its pattern, upstream and index in the config.
+ */
+export class RuleRef {
+    "pattern": string;
+    "upstream": string;
+    "ruleIndex": number;
+
+    /** Creates a new RuleRef instance. */
+    constructor($$source: Partial<RuleRef> = {}) {
+        if (!("pattern" in $$source)) {
+            this["pattern"] = "";
+        }
+        if (!("upstream" in $$source)) {
+            this["upstream"] = "";
+        }
+        if (!("ruleIndex" in $$source)) {
+            this["ruleIndex"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RuleRef instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RuleRef {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RuleRef($$parsedSource as Partial<RuleRef>);
+    }
+}
+
+/**
  * SaveResult is the outcome of Save or SetLogLevel. At most one of
  * Errors, ChangedOnDisk and Confirm is set; then nothing was written.
  */
@@ -285,7 +558,7 @@ export class SaveResult {
      * Creates a new SaveResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SaveResult {
-        const $$createField0_0 = $$createType6;
+        const $$createField0_0 = $$createType13;
         const $$createField2_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("errors" in $$parsedSource) {
@@ -358,10 +631,10 @@ export class StatusView {
      * Creates a new StatusView instance from a string or object.
      */
     static createFrom($$source: any = {}): StatusView {
-        const $$createField3_0 = $$createType8;
-        const $$createField9_0 = $$createType10;
-        const $$createField10_0 = $$createType12;
-        const $$createField11_0 = $$createType14;
+        const $$createField3_0 = $$createType15;
+        const $$createField9_0 = $$createType17;
+        const $$createField10_0 = $$createType19;
+        const $$createField11_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("lastApply" in $$parsedSource) {
             $$parsedSource["lastApply"] = $$createField3_0($$parsedSource["lastApply"]);
@@ -376,6 +649,109 @@ export class StatusView {
             $$parsedSource["tunnels"] = $$createField11_0($$parsedSource["tunnels"]);
         }
         return new StatusView($$parsedSource as Partial<StatusView>);
+    }
+}
+
+/**
+ * Target is a host and port to check.
+ */
+export class Target {
+    "host": string;
+    "port": number;
+
+    /**
+     * DefaultPort is set when the input named no port.
+     */
+    "defaultPort"?: boolean;
+
+    /** Creates a new Target instance. */
+    constructor($$source: Partial<Target> = {}) {
+        if (!("host" in $$source)) {
+            this["host"] = "";
+        }
+        if (!("port" in $$source)) {
+            this["port"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Target instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Target {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Target($$parsedSource as Partial<Target>);
+    }
+}
+
+/**
+ * TestResult is the outcome of a test.
+ */
+export class TestResult {
+    "id": string;
+    "target": Target;
+
+    /**
+     * Upstream is the dialer's name; "direct" without a rule.
+     */
+    "upstream": string;
+    "ok": boolean;
+
+    /**
+     * Ms is how long the test took.
+     */
+    "ms": number;
+
+    /**
+     * Hop is the last hop: an upstream name, or "" for the target.
+     */
+    "hop"?: string;
+    "failure"?: Failure | null;
+
+    /**
+     * At is when the test ended, as RFC 3339.
+     */
+    "at": string;
+
+    /** Creates a new TestResult instance. */
+    constructor($$source: Partial<TestResult> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("target" in $$source)) {
+            this["target"] = (new Target());
+        }
+        if (!("upstream" in $$source)) {
+            this["upstream"] = "";
+        }
+        if (!("ok" in $$source)) {
+            this["ok"] = false;
+        }
+        if (!("ms" in $$source)) {
+            this["ms"] = 0;
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TestResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TestResult {
+        const $$createField1_0 = $$createType8;
+        const $$createField6_0 = $$createType23;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
+        }
+        if ("failure" in $$parsedSource) {
+            $$parsedSource["failure"] = $$createField6_0($$parsedSource["failure"]);
+        }
+        return new TestResult($$parsedSource as Partial<TestResult>);
     }
 }
 
@@ -419,15 +795,21 @@ export class UpstreamView {
     "type": string;
 
     /**
+     * Target is the ssh host or the VPN server.
+     */
+    "target"?: string;
+
+    /**
      * State is a sshclient.ConnState name; empty when FromFile.
      */
     "state"?: string;
 
     /**
      * Error is the last failed connect, cleared by a successful one and by
-     * a disconnect.
+     * a disconnect; Failure classifies it.
      */
     "error"?: string;
+    "failure"?: Failure | null;
 
     /** Creates a new UpstreamView instance. */
     constructor($$source: Partial<UpstreamView> = {}) {
@@ -445,7 +827,11 @@ export class UpstreamView {
      * Creates a new UpstreamView instance from a string or object.
      */
     static createFrom($$source: any = {}): UpstreamView {
+        const $$createField5_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("failure" in $$parsedSource) {
+            $$parsedSource["failure"] = $$createField5_0($$parsedSource["failure"]);
+        }
         return new UpstreamView($$parsedSource as Partial<UpstreamView>);
     }
 }
@@ -456,13 +842,22 @@ const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = CostItem.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = $Create.Map($Create.Any, $Create.Any);
-const $$createType5 = config$0.FieldError.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = Applied.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
-const $$createType9 = UpstreamView.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = ForwardView.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = TunnelView.createFrom;
-const $$createType14 = $Create.Array($$createType13);
+const $$createType5 = HostKeyView.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = $Create.Array($Create.Any);
+const $$createType8 = Target.createFrom;
+const $$createType9 = RuleRef.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = $Create.Array($$createType9);
+const $$createType12 = config$0.FieldError.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = Applied.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = UpstreamView.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = ForwardView.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = TunnelView.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = Failure.createFrom;
+const $$createType23 = $Create.Nullable($$createType22);
