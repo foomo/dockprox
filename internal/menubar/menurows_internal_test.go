@@ -20,14 +20,14 @@ func TestMenuStatus(t *testing.T) {
 		st   Status
 		want string
 	}{
-		{Status{State: StateRunning, ListenAddr: "127.0.0.1:8888"}, "dockprox · Running · 127.0.0.1:8888"},
+		{Status{State: StateRunning, ListenAddr: "127.0.0.1:8888"}, "Status: Running · 127.0.0.1:8888"},
 		{
 			Status{State: StateRunning, ListenAddr: "127.0.0.1:8888", ConfigError: errors.New("line 3")},
-			"⚠︎ dockprox · Running · 127.0.0.1:8888 · changes not applied",
+			"Status: Running · 127.0.0.1:8888 · ⚠︎ changes not applied",
 		},
-		{Status{State: StateStarting}, "dockprox · Starting…"},
-		{Status{State: StateError, LastError: errors.New("boom")}, "⚠︎ dockprox · Couldn't start"},
-		{Status{State: StateStopped}, "dockprox · Stopped"},
+		{Status{State: StateStarting}, "Status: Starting…"},
+		{Status{State: StateError, LastError: errors.New("boom")}, "Status: ⚠︎ Couldn't start"},
+		{Status{State: StateStopped}, "Status: Stopped"},
 	} {
 		if got := menuStatus(tc.st); got != tc.want {
 			t.Errorf("menuStatus(%v) = %q, want %q", tc.st.State, got, tc.want)

@@ -71,23 +71,25 @@ The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.do
 
 | Item | Effect |
 |------|--------|
-| **Status line** | `dockprox · Running · 127.0.0.1:8888`, `Stopped`, `Starting…` or `⚠︎ Couldn't start`; `⚠︎ … changes not applied` while the running config differs from the file. Click to open the window. |
+| **Version** | `Dockprox v1.x.y`, greyed out. |
+| **Status** | `Status: Running · 127.0.0.1:8888`, `Status: Stopped`, `Status: Starting…` or `Status: ⚠︎ Couldn't start`; `· ⚠︎ changes not applied` while the running config differs from the file. Greyed out; the window has the details. |
 | *(connection rows)* | While running: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh): connected`. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected or connecting one to disconnect it — see [Upstream connection](#upstream-connection). |
 | **Check a host…** | Opens the window on Overview with the Check a host field focused. |
-| **Open dockprox…** | Opens the window. |
-| **Quit dockprox** | Stops the proxy and exits the app. |
+| **Open Dockprox…** | Opens the window. |
+| **Quit Dockprox** | Stops the proxy and exits the app. |
 
 ```
 ┌──────────────────────────────────────┐
-│ dockprox · Running · 127.0.0.1:8888  │
+│ Dockprox v1.x.y                      │
+│ Status: Running · 127.0.0.1:8888     │
 ├──────────────────────────────────────┤
 │ ◉ bastion (ssh): connected           │
 │ ○ vpn (openconnect): disconnected    │
 ├──────────────────────────────────────┤
 │ Check a host…                        │
-│ Open dockprox…                       │
+│ Open Dockprox…                       │
 ├──────────────────────────────────────┤
-│ Quit dockprox                        │
+│ Quit Dockprox                        │
 └──────────────────────────────────────┘
 ```
 

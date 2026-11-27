@@ -22,7 +22,7 @@ const tints: Record<Section, string> = {
     <div class="status-card" role="status">
       <div class="app-icon"><Icon name="route" /></div>
       <div class="grow">
-        <div class="app-name">dockprox</div>
+        <div class="app-name">Dockprox</div>
         <div class="card-state">
           <span class="dot" :class="status?.state" aria-hidden="true" />
           <span v-if="c.alert" class="alert" role="img" aria-label="Needs attention">⚠︎</span>

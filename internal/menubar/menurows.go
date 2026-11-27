@@ -10,18 +10,18 @@ import (
 func menuStatus(st Status) string {
 	switch st.State {
 	case StateRunning:
-		line := "dockprox · Running · " + st.ListenAddr
+		line := "Status: Running · " + st.ListenAddr
 		if st.ConfigError != nil {
-			return "⚠︎ " + line + " · changes not applied"
+			return line + " · ⚠︎ changes not applied"
 		}
 
 		return line
 	case StateStarting:
-		return "dockprox · Starting…"
+		return "Status: Starting…"
 	case StateError:
-		return "⚠︎ dockprox · Couldn't start"
+		return "Status: ⚠︎ Couldn't start"
 	default:
-		return "dockprox · Stopped"
+		return "Status: Stopped"
 	}
 }
 

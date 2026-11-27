@@ -170,16 +170,15 @@ func (t *Tray) setIcon(icon []byte) {
 	}
 }
 
-// rebuildMenu builds the small menu: the status line, the connections
-// to open and close, Check a host and the window. Everything else lives in
-// the window.
+// rebuildMenu builds the small menu: the version and status lines, the
+// connections to open and close, Check a host and the window. Everything
+// else lives in the window.
 func (t *Tray) rebuildMenu() {
 	snap := t.ctrl.Snapshot()
 	menu := t.app.NewMenu()
 
-	menu.Add(menuStatus(snap)).OnClick(func(_ *application.Context) {
-		t.win.Show()
-	})
+	menu.Add("Dockprox " + version).SetEnabled(false)
+	menu.Add(menuStatus(snap)).SetEnabled(false)
 
 	// Connections: ssh and openconnect, click to connect or disconnect
 	// (see upstreamRow). Only while running; stopped, there is nothing to
@@ -209,13 +208,13 @@ func (t *Tray) rebuildMenu() {
 		t.app.Event.Emit(EventCheckHost, "")
 	})
 
-	menu.Add("Open dockprox…").OnClick(func(_ *application.Context) {
+	menu.Add("Open Dockprox…").OnClick(func(_ *application.Context) {
 		t.win.Show()
 	})
 
 	menu.AddSeparator()
 
-	menu.Add("Quit dockprox").OnClick(func(_ *application.Context) {
+	menu.Add("Quit Dockprox").OnClick(func(_ *application.Context) {
 		t.app.Quit()
 	})
 
