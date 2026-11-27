@@ -111,7 +111,9 @@ func (c *ProxyController) Apply(cfg *config.Config, source string) (ApplyResult,
 }
 
 // ApplyBytes parses b as a config file and applies it, recording in
-// ConfigError whether the running config now differs from the file.
+// ConfigError whether the running config now differs from the file. A
+// listener that cannot bind is not a config error: it keeps its own error
+// on its tunnel until StartTunnel binds it, as at Start.
 func (c *ProxyController) ApplyBytes(b []byte, source string) (ApplyResult, error) {
 	cfg, err := config.LoadBytes(b)
 	if err != nil {
@@ -121,41 +123,20 @@ func (c *ProxyController) ApplyBytes(b []byte, source string) (ApplyResult, erro
 
 	res, err := c.Apply(cfg, source)
 
-	var failed []ItemResult
-
-	for _, it := range res.Items {
-		if it.Err != nil {
-			failed = append(failed, it)
-		}
-	}
-
 	switch {
 	case res.Discarded:
 	case err != nil:
 		c.SetConfigError(err)
-	case len(failed) > 0:
-		first := failed[0]
-		c.SetConfigError(errors.Wrapf(first.Err, "%d item(s) failed: %s %s", len(failed), first.Kind, first.Name))
 	default:
-		c.SetConfigError(c.firstBindErr())
+		var cerr error
+		if i := slices.IndexFunc(res.Items, func(it ItemResult) bool { return it.Kind != "listener" }); i >= 0 {
+			cerr = errors.Wrapf(res.Items[i].Err, "%s %s", res.Items[i].Kind, res.Items[i].Name)
+		}
+
+		c.SetConfigError(cerr)
 	}
 
 	return res, err
-}
-
-// firstBindErr returns the first tunnel's bind failure, by name, so a
-// listener that is still unbound keeps showing after an unrelated apply.
-func (c *ProxyController) firstBindErr() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	for _, name := range slices.Sorted(maps.Keys(c.tunnels)) {
-		if err := c.tunnels[name].bindErr; err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // prepared holds what Prepare bound before Commit.

@@ -502,9 +502,9 @@ func TestApply_ListenerBindFailureIsItemError(t *testing.T) {
 	require.Len(t, res.Items, 1)
 	assert.Equal(t, "listener", res.Items[0].Kind)
 
-	st := h.c.Snapshot()
-	require.Error(t, st.ConfigError)
-	assert.Contains(t, st.ConfigError.Error(), "1 item(s) failed: listener "+sock)
+	// The tunnel carries the bind error, not ConfigError, as at Start, so
+	// nothing goes stale once StartTunnel binds it.
+	require.NoError(t, h.c.Snapshot().ConfigError)
 	require.Error(t, h.tunnel(sock).Err)
 
 	free()
