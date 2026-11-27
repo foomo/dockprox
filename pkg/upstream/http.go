@@ -93,7 +93,9 @@ func (d *HTTPDialer) Dial(ctx context.Context, hostPort string) (net.Conn, error
 		return nil, err
 	}
 
-	resp, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: http.MethodConnect})
+	br := bufio.NewReader(c)
+
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
 		return nil, errors.Wrap(err, "read response")
 	}
@@ -105,7 +107,32 @@ func (d *HTTPDialer) Dial(ctx context.Context, hostPort string) (net.Conn, error
 
 	ok = true
 
+	// The reader may hold bytes the server sent after the reply, such as
+	// an SSH greeting; hand them on before reading the socket again.
+	if br.Buffered() > 0 {
+		return bufConn{Conn: c, r: br}, nil
+	}
+
 	return c, nil
+}
+
+// bufConn is a net.Conn whose reads drain r first.
+type bufConn struct {
+	net.Conn
+
+	r *bufio.Reader
+}
+
+func (c bufConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+// CloseWrite half-closes the conn when it can, so wrapping does not hide
+// it from callers that half-close (portforward); else it closes the conn.
+func (c bufConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+
+	return c.Close()
 }
 
 func (d *HTTPDialer) tlsConfig() (*tls.Config, error) {
