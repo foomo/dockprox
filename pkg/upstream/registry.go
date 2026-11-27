@@ -1,8 +1,6 @@
 package upstream
 
 import (
-	"io"
-
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/secret"
 	"github.com/pkg/errors"
@@ -14,56 +12,11 @@ type Registry struct {
 	direct Dialer
 }
 
-// NewRegistry builds a Registry from the upstreams map in cfg. The returned
-// Registry always has a built-in direct dialer accessible via Direct().
-func NewRegistry(cfg *config.Config) (*Registry, error) {
-	r := &Registry{
-		byName: make(map[string]Dialer),
-		direct: NewDirect("direct"),
-	}
-
-	// ssh upstreams are built last so the upstream named by via exists.
-	for _, sshPass := range []bool{false, true} {
-		for name, u := range cfg.Upstreams {
-			if (u.Type == config.UpstreamSSH) != sshPass {
-				continue
-			}
-
-			d, err := Build(name, u, r.byName[u.Via])
-			if err != nil {
-				_ = r.Close()
-				return nil, errors.Wrapf(err, "upstream %q", name)
-			}
-
-			r.byName[name] = d
-		}
-	}
-
-	return r, nil
-}
-
-// NewRegistryFrom wraps dialers that were built elsewhere, keyed by
-// upstream name, and adds the built-in direct dialer. It neither builds nor
-// owns them: whoever built them closes them, so Close must not be called on
-// the returned Registry.
-func NewRegistryFrom(byName map[string]Dialer) *Registry {
+// NewRegistry wraps dialers that were built elsewhere, keyed by upstream
+// name, and adds the built-in direct dialer. It neither builds nor owns
+// them: whoever built them closes them.
+func NewRegistry(byName map[string]Dialer) *Registry {
 	return &Registry{byName: byName, direct: NewDirect("direct")}
-}
-
-// Close releases every upstream holding a connection or process, such as
-// SSH connections and VPNs. The Registry must not be used afterwards.
-func (r *Registry) Close() error {
-	var first error
-
-	for _, d := range r.byName {
-		if c, ok := d.(io.Closer); ok {
-			if err := c.Close(); err != nil && first == nil {
-				first = err
-			}
-		}
-	}
-
-	return first
 }
 
 // Get returns the Dialer with the given name, or false if not found.

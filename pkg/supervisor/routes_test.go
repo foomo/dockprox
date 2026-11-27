@@ -17,7 +17,7 @@ func routesTo(t *testing.T, pattern string, d upstream.Dialer) (*match.Matcher, 
 		t.Fatal(err)
 	}
 
-	return m, upstream.NewRegistryFrom(map[string]upstream.Dialer{d.Name(): d})
+	return m, upstream.NewRegistry(map[string]upstream.Dialer{d.Name(): d})
 }
 
 func TestRoutes(t *testing.T) {

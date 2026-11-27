@@ -3,6 +3,7 @@ package supervisor
 import (
 	"io"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/foomo/dockprox/pkg/config"
@@ -22,17 +23,12 @@ type Pool struct {
 	build BuildFunc
 
 	mu     sync.Mutex
-	byName map[string]entry
-}
-
-type entry struct {
-	key string // Fingerprint of the config the dialer was built from
-	d   upstream.Dialer
+	byName map[string]upstream.Dialer
 }
 
 // Pending holds the dialers Prepare built, until Commit installs them.
 type Pending struct {
-	built  map[string]entry
+	built  map[string]upstream.Dialer
 	remove []string
 }
 
@@ -42,7 +38,7 @@ func NewPool(build BuildFunc) *Pool {
 		build = upstream.Build
 	}
 
-	return &Pool{build: build, byName: map[string]entry{}}
+	return &Pool{build: build, byName: map[string]upstream.Dialer{}}
 }
 
 // Get returns the current dialer for the upstream name.
@@ -50,9 +46,9 @@ func (p *Pool) Get(name string) (upstream.Dialer, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	e, ok := p.byName[name]
+	d, ok := p.byName[name]
 
-	return e.d, ok
+	return d, ok
 }
 
 // Has reports whether d is still the current dialer for name. Dialer hooks
@@ -61,9 +57,9 @@ func (p *Pool) Has(name string, d upstream.Dialer) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	e, ok := p.byName[name]
+	cur, ok := p.byName[name]
 
-	return ok && e.d == d
+	return ok && cur == d
 }
 
 // Prepare builds the dialers that plan adds or replaces in cfg: non-ssh
@@ -72,7 +68,7 @@ func (p *Pool) Has(name string, d upstream.Dialer) bool {
 // first, then in the pool. On error it closes everything it built and the
 // pool is unchanged.
 func (p *Pool) Prepare(cfg *config.Config, plan Plan) (*Pending, error) {
-	pd := &Pending{built: map[string]entry{}}
+	pd := &Pending{built: map[string]upstream.Dialer{}}
 
 	for _, c := range plan.Upstreams {
 		if c.Action == Remove {
@@ -94,8 +90,8 @@ func (p *Pool) Prepare(cfg *config.Config, plan Plan) (*Pending, error) {
 			var via upstream.Dialer
 
 			if u.Type == config.UpstreamSSH && u.Via != "" {
-				if e, ok := pd.built[u.Via]; ok {
-					via = e.d
+				if d, ok := pd.built[u.Via]; ok {
+					via = d
 				} else {
 					via, _ = p.Get(u.Via)
 				}
@@ -107,7 +103,7 @@ func (p *Pool) Prepare(cfg *config.Config, plan Plan) (*Pending, error) {
 				return nil, errors.Wrapf(err, "upstream %q", c.Name)
 			}
 
-			pd.built[c.Name] = entry{key: Fingerprint(cfg, c.Name), d: d}
+			pd.built[c.Name] = d
 		}
 	}
 
@@ -124,27 +120,22 @@ func (p *Pool) Commit(pd *Pending) (*upstream.Registry, []upstream.Dialer) {
 	var released []upstream.Dialer
 
 	for _, name := range pd.remove {
-		if e, ok := p.byName[name]; ok {
-			released = append(released, e.d)
+		if d, ok := p.byName[name]; ok {
+			released = append(released, d)
 
 			delete(p.byName, name)
 		}
 	}
 
-	for name, e := range pd.built {
+	for name, d := range pd.built {
 		if old, ok := p.byName[name]; ok {
-			released = append(released, old.d)
+			released = append(released, old)
 		}
 
-		p.byName[name] = e
+		p.byName[name] = d
 	}
 
-	byName := make(map[string]upstream.Dialer, len(p.byName))
-	for name, e := range p.byName {
-		byName[name] = e.d
-	}
-
-	return upstream.NewRegistryFrom(byName), released
+	return upstream.NewRegistry(maps.Clone(p.byName)), released
 }
 
 // Discard closes the dialers that Prepare built into pd without installing
@@ -163,7 +154,7 @@ func (p *Pool) Discard(pd *Pending) {
 func (p *Pool) Clear() []upstream.Dialer {
 	p.mu.Lock()
 	all := slicesOf(p.byName)
-	p.byName = map[string]entry{}
+	p.byName = map[string]upstream.Dialer{}
 	p.mu.Unlock()
 
 	return all
@@ -174,17 +165,12 @@ func (p *Pool) Close() error {
 	return closeAll(p.Clear())
 }
 
-func slicesOf(m map[string]entry) []upstream.Dialer {
-	out := make([]upstream.Dialer, 0, len(m))
-	for e := range maps.Values(m) {
-		out = append(out, e.d)
-	}
-
-	return out
+func slicesOf(m map[string]upstream.Dialer) []upstream.Dialer {
+	return slices.Collect(maps.Values(m))
 }
 
-// closeAll closes every dialer holding a connection or process, as
-// upstream.Registry.Close does, and returns the first error.
+// closeAll closes every dialer holding a connection or process and returns
+// the first error.
 func closeAll(ds []upstream.Dialer) error {
 	var first error
 

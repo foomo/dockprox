@@ -114,10 +114,10 @@ func TestBuild_MissingSecretTool(t *testing.T) {
 	}
 }
 
-func TestNewRegistryFrom(t *testing.T) {
+func TestNewRegistry(t *testing.T) {
 	a := upstream.NewDirect("a")
 
-	reg := upstream.NewRegistryFrom(map[string]upstream.Dialer{"a": a})
+	reg := upstream.NewRegistry(map[string]upstream.Dialer{"a": a})
 
 	if d, ok := reg.Get("a"); !ok || d != a {
 		t.Fatalf("Get(a) = %v, %v", d, ok)

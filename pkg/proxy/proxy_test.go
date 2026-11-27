@@ -162,7 +162,7 @@ func TestProxy_RoutesSwap(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		routes.Store(m, upstream.NewRegistryFrom(map[string]upstream.Dialer{"u": d}))
+		routes.Store(m, upstream.NewRegistry(map[string]upstream.Dialer{"u": d}))
 	}
 
 	store(first)
