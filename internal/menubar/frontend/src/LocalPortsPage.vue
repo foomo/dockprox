@@ -21,7 +21,7 @@ function row(l: { listen?: string; upstream?: string; target?: string }): ConnRo
   const live = s.tunnels.find((t) => t.listen === l.listen);
   if (live) return tunnelRow(live, s.upstreams, !!s.fromFile);
 
-  const r = tunnelRow({ listen: l.listen ?? "", upstream: l.upstream, target: l.target, state: "" }, s.upstreams, true);
+  const r = tunnelRow({ listen: l.listen || "New local port", upstream: l.upstream, target: l.target, state: "" }, s.upstreams, true);
   return { ...r, state: s.fromFile ? "—" : "Not applied yet" };
 }
 </script>
@@ -37,7 +37,7 @@ function row(l: { listen?: string; upstream?: string; target?: string }): ConnRo
   <p v-else-if="status.fromFile" class="muted">Shown from the config file. Live state appears when dockprox runs.</p>
   <p v-if="failed" class="row-raw">{{ failed }}</p>
 
-  <ListPage :root="root" :cfg="cfg" :errors="errors" field="listeners" item="Listener">
+  <ListPage :root="root" :cfg="cfg" :errors="errors" field="listeners" item="Listener" collapsible unordered add-label="Add local port">
     <template #head="{ item }">
       <div class="live">
         <ConnRowView :row="row(item)" :pending="pending[item.listen]" @act="act(item.listen, row(item).action!.kind)" />

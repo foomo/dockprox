@@ -292,3 +292,19 @@ label.inline { display: flex; gap: 6px; align-items: center; color: var(--second
 }
 .group.form-group { padding: 2px 14px; }
 .group.form-group.log-group { padding: 10px 14px; }
+
+/* Collapsible cards: a header row that opens the editor below it. */
+.list-actions { display: flex; justify-content: flex-end; margin: 0 auto 10px; }
+.card.collapsed { padding-bottom: 0; }
+.card-head { display: flex; gap: 8px; align-items: center; min-height: 44px; padding: 6px 0; }
+.card:not(.collapsed) > .card-head { border-bottom: 1px solid var(--separator); margin-bottom: 4px; }
+.group.route .card-head { padding: 8px 12px; }
+.card-head .group-row { padding: 0; min-height: 0; }
+.card-head .group-row::before { display: none; }
+.card .live .group-row { border-bottom: 0; padding: 0; }
+button.disclosure { width: 18px; height: 18px; padding: 0; background: none; box-shadow: none; color: var(--secondary); flex: none; display: grid; place-items: center; }
+button.disclosure svg { width: 11px; height: 11px; transition: transform 0.15s; }
+button.disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.issues { flex: none; font-size: 11px; color: var(--secondary); display: inline-flex; align-items: center; gap: 2px; }
+.hosts-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-head .row-title .index { margin-right: 6px; }
