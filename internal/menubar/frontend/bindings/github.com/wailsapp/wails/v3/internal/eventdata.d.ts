@@ -16,6 +16,7 @@ declare module "@wailsio/runtime" {
             "config:changed": menubar$0.Applied;
             "log:lines": string[];
             "status": menubar$0.StatusView;
+            "system:wake": string;
         }
     }
 }

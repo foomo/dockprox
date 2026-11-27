@@ -769,6 +769,16 @@ export class TunnelView {
     "state"?: string;
     "error"?: string;
 
+    /**
+     * Addr is the bound address while listening.
+     */
+    "addr"?: string;
+
+    /**
+     * Held is set while the user keeps it stopped.
+     */
+    "held"?: boolean;
+
     /** Creates a new TunnelView instance. */
     constructor($$source: Partial<TunnelView> = {}) {
         if (!("listen" in $$source)) {

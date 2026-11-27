@@ -36,7 +36,7 @@ export function card(s: Status | null): Card {
   }
 }
 
-export type Action = "start" | "stop" | "changePort" | "showLog";
+export type Action = "start" | "stop" | "changePort" | "changeLocalPort" | "showLog";
 
 export type Row = {
   title: string;
@@ -88,8 +88,14 @@ function startError(raw: string, listen: string): Row {
 
   const secret = raw.match(/\b(?:op|keychain):\/\/[^\s:"']+/);
 
-  if (/address already in use/.test(raw)) {
-    row.detail = listen ? `${listen} is already in use by another app.` : "The listen address is already in use by another app.";
+  const listener = raw.match(/listener "([^"]+)"/);
+
+  if (/address already in use/.test(raw) && listener) {
+    row.detail = `Local port ${listener[1]} is already in use by another app.`;
+    row.actions = ["changeLocalPort", "start", "showLog"];
+  } else if (/address already in use/.test(raw)) {
+    const addr = raw.match(/listen tcp (\S+): bind/)?.[1] ?? listen;
+    row.detail = addr ? `${addr} is already in use by another app.` : "The listen address is already in use by another app.";
     row.actions = ["changePort", "start", "showLog"];
   } else if (secret) {
     row.detail = `dockprox couldn't read ${secret[0]}.${secret[0].startsWith("op:") ? " Is 1Password unlocked?" : ""}`;
@@ -107,6 +113,7 @@ export const actionLabels: Record<Action, string> = {
   start: "Start",
   stop: "Stop",
   changePort: "Change the port",
+  changeLocalPort: "Change the local port",
   showLog: "Show log",
 };
 

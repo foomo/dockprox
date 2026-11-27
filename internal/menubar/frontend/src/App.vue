@@ -6,14 +6,16 @@ import { Events } from "@wailsio/runtime";
 import { nextTick, onMounted, onUnmounted, provide, ref } from "vue";
 import { ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
-import ListPage from "./ListPage.vue";
+import ConnectionsPage from "./ConnectionsPage.vue";
+import LocalPortsPage from "./LocalPortsPage.vue";
 import OverviewPage from "./OverviewPage.vue";
 import SettingsPage from "./SettingsPage.vue";
 import Sidebar from "./Sidebar.vue";
-import UpstreamsPage from "./UpstreamsPage.vue";
+import RoutesPage from "./RoutesPage.vue";
 import type { Schema } from "./schema";
 import { type Section, sections } from "./status";
 import { useDraft } from "./useDraft";
+import { useWake } from "./useWake";
 
 const section = ref<Section>("overview");
 const root = ref<Schema | null>(null);
@@ -21,6 +23,7 @@ const schemaError = ref("");
 const status = ref<StatusView | null>(null);
 const d = useDraft();
 provide("draft", d);
+provide("checking", useWake(status));
 
 async function navigate(s: Section, anchor?: string): Promise<void> {
   section.value = s;
@@ -90,16 +93,21 @@ onUnmounted(() => off?.());
         <h1>{{ sections.find((s) => s.id === section)?.label }}</h1>
         <OverviewPage v-if="section === 'overview'" :status="status" @navigate="navigate" />
         <template v-else-if="root">
-          <ListPage v-if="section === 'routes'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" field="rules" item="Rule" />
-          <UpstreamsPage
-            v-else-if="section === 'connections'"
-            :root="root"
-            :cfg="d.cfg.value"
-            :errors="d.errors.value"
-            :renames="d.renames"
-            :file-names="d.fileNames.value"
-          />
-          <ListPage v-else-if="section === 'ports'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" field="listeners" item="Listener" />
+          <RoutesPage v-if="section === 'routes'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" @navigate="navigate" />
+          <template v-else-if="section === 'connections' || section === 'ports'">
+            <template v-if="status">
+              <ConnectionsPage
+                v-if="section === 'connections'"
+                :root="root"
+                :cfg="d.cfg.value"
+                :errors="d.errors.value"
+                :renames="d.renames"
+                :file-names="d.fileNames.value"
+                :status="status"
+              />
+              <LocalPortsPage v-else :root="root" :cfg="d.cfg.value" :errors="d.errors.value" :status="status" />
+            </template>
+          </template>
           <SettingsPage
             v-else
             :root="root"

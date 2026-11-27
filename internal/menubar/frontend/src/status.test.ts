@@ -53,6 +53,20 @@ describe("statusRow", () => {
       },
     ],
     [
+      "local port in use",
+      {
+        state: "error",
+        listenAddr: listen,
+        lastError: 'listener "127.0.0.1:1080": listen: listen tcp 127.0.0.1:1080: bind: address already in use',
+      },
+      {
+        title: "dockprox couldn't start",
+        detail: "Local port 127.0.0.1:1080 is already in use by another app.",
+        raw: 'listener "127.0.0.1:1080": listen: listen tcp 127.0.0.1:1080: bind: address already in use',
+        actions: ["changeLocalPort", "start", "showLog"],
+      },
+    ],
+    [
       "config error",
       { state: "error", lastError: "load config: upstreams.vpn: server: required" },
       {

@@ -175,6 +175,8 @@ type TunnelStatus struct {
 	State TunnelState
 	// Err is the last bind failure, cleared by a successful bind.
 	Err error
+	// Held is set while the user keeps the listener stopped (StopTunnel).
+	Held bool
 }
 
 // tunnelHandle is the controller's live bookkeeping for one tunnel,
@@ -1214,7 +1216,7 @@ func (c *ProxyController) tunnelStatusLocked() []TunnelStatus {
 	for _, name := range slices.Sorted(maps.Keys(c.tunnels)) {
 		h := c.tunnels[name]
 
-		st := TunnelStatus{Name: name, Upstream: h.upstream, Target: h.listener.Target, Err: h.bindErr}
+		st := TunnelStatus{Name: name, Upstream: h.upstream, Target: h.listener.Target, Err: h.bindErr, Held: h.stopped}
 		if h.srv != nil {
 			st.State = TunnelListening
 			st.Addr = h.srv.Addr()

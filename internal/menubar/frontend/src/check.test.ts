@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type CheckStatus, type Route, progressLabel, resultView, routeView } from "./check";
-import { cap, forwardRow, pathRows, upstreamRow } from "./connections";
+import { cap, forwardRow, pathRows, tunnelRow, upstreamRow } from "./connections";
 
 const target = { host: "myregistry.azurecr.io", port: 443, defaultPort: true };
 const viaBastion: Route = {
@@ -167,7 +167,8 @@ describe("upstreamRow", () => {
     ["connected", { state: "connected" }, false, "Connected", "Disconnect", false],
     ["connecting", { state: "connecting" }, false, "Connecting…", "Cancel", false],
     ["approval", { state: "awaiting approval" }, false, "Waiting for approval…", "Cancel", false],
-    ["failed", { state: "disconnected", failure: { kind: "hostKeyUnknown", detail: "" } }, false, "Host key not trusted", "Try again", true],
+    ["failed", { state: "disconnected", failure: { kind: "authRefused", detail: "" } }, false, "Login refused", "Try again", true],
+    ["host key", { state: "disconnected", failure: { kind: "hostKeyUnknown", detail: "" } }, false, "Host key not trusted", "Review host key", true],
     ["closed", { state: "disconnected" }, false, "Disconnected", "Connect", false],
     ["never connected", { state: "unknown" }, false, "Connects when needed", "Connect", false],
   ])("%s", (_, extra, fromFile, state, action, alert) => {
@@ -176,6 +177,20 @@ describe("upstreamRow", () => {
     expect(row.state).toBe(state);
     expect(row.action?.label).toBe(action as never);
     expect(row.alert).toBe(alert);
+  });
+
+  test.each([
+    ["connected", "Disconnect"],
+    ["disconnected", "Connect"],
+  ])("after wake, %s reads Checking…", (state, action) => {
+    const row = upstreamRow({ ...u, state }, true, false, true);
+    expect(row.state).toBe("Checking…");
+    expect(row.action?.label).toBe(action);
+    expect(row.alert).toBe(false);
+  });
+
+  test("after wake, a dial in flight still shows", () => {
+    expect(upstreamRow({ ...u, state: "connecting" }, true, false, true).state).toBe("Connecting…");
   });
 
   test("off without autoconnect", () => {
@@ -218,5 +233,31 @@ describe("pathRows", () => {
     ]);
     expect(got.more).toBe(1);
     expect(got.direct.title).toBe("Everything else");
+  });
+});
+
+describe("tunnelRow", () => {
+  const ups = [{ name: "bastion", state: "unknown" }];
+  const t = { listen: "127.0.0.1:1080", state: "stopped" };
+
+  test.each<[string, Record<string, unknown>, boolean, string, string | undefined, boolean]>([
+    ["from file", {}, true, "—", undefined, false],
+    ["listening", { state: "listening", addr: "127.0.0.1:1080" }, false, "Listening on 127.0.0.1:1080", "Stop", false],
+    ["held", { held: true, upstream: "bastion" }, false, "Stopped by you", "Start", false],
+    ["in use", { error: "listen tcp 127.0.0.1:1080: bind: address already in use" }, false, "Address in use", "Try again", true],
+    ["other bind error", { error: "permission denied" }, false, "Couldn't listen", "Try again", true],
+    ["waits", { upstream: "bastion" }, false, "Waits for bastion", "Connect bastion", false],
+    ["stopped", {}, false, "Stopped", "Start", false],
+  ])("%s", (_, extra, fromFile, state, action, alert) => {
+    const row = tunnelRow({ ...t, ...extra } as never, ups, fromFile);
+    expect(row.state).toBe(state);
+    expect(row.action?.label).toBe(action as never);
+    expect(row.alert).toBe(alert);
+  });
+
+  test("descriptions", () => {
+    expect(tunnelRow(t, ups, true).description).toBe("SOCKS5 · routes by rules");
+    expect(tunnelRow({ ...t, upstream: "bastion" }, ups, true).description).toBe("SOCKS5 · through bastion");
+    expect(tunnelRow({ ...t, target: "db:5432" }, ups, true).description).toBe("TCP forward to db:5432");
   });
 });

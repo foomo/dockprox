@@ -1,12 +1,14 @@
 // Maps connections and paths to Overview's rows.
 import type {
   ForwardView,
+  HostKeyView,
   PathView,
+  TunnelView,
   UpstreamView,
 } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import { typeLabels } from "./check";
 
-export type ConnAction = "connect" | "disconnect";
+export type ConnAction = "connect" | "disconnect" | "start" | "stop" | "reviewHostKey";
 
 export type ConnRow = {
   name: string;
@@ -15,6 +17,10 @@ export type ConnRow = {
   alert: boolean;
   ok: boolean;
   action?: { kind: ConnAction; label: string };
+  // hostKey is what a reviewHostKey action reviews; changedKey is set for
+  // a mismatch.
+  hostKey?: HostKeyView;
+  changedKey?: boolean;
 };
 
 // shortCauses name a failed connection's cause in a few words.
@@ -36,7 +42,9 @@ export const shortCauses: Record<string, string> = {
 
 type Upstream = Pick<UpstreamView, "name" | "type" | "target" | "state" | "failure">;
 
-export function upstreamRow(u: Upstream, autoconnect: boolean, fromFile: boolean): ConnRow {
+// upstreamRow shows a connection. checking is set after a wake from sleep,
+// until the states change: a "Connected" may be stale then.
+export function upstreamRow(u: Upstream, autoconnect: boolean, fromFile: boolean, checking = false): ConnRow {
   const row: ConnRow = {
     name: u.name,
     description: [typeLabels[u.type] ?? u.type, u.target].filter(Boolean).join(" · "),
@@ -47,6 +55,11 @@ export function upstreamRow(u: Upstream, autoconnect: boolean, fromFile: boolean
 
   if (fromFile) return row;
 
+  if (checking && u.state !== "connecting" && u.state !== "awaiting approval") {
+    const action = u.state === "connected" ? { kind: "disconnect" as const, label: "Disconnect" } : { kind: "connect" as const, label: "Connect" };
+    return { ...row, state: "Checking…", action };
+  }
+
   switch (u.state) {
     case "connected":
       return { ...row, state: "Connected", ok: true, action: { kind: "disconnect", label: "Disconnect" } };
@@ -56,11 +69,14 @@ export function upstreamRow(u: Upstream, autoconnect: boolean, fromFile: boolean
       return { ...row, state: "Waiting for approval…", action: { kind: "disconnect", label: "Cancel" } };
     case "disconnected":
       if (u.failure) {
+        const hostKey = u.failure.kind === "hostKeyUnknown" || u.failure.kind === "hostKeyChanged";
         return {
           ...row,
           state: shortCauses[u.failure.kind] ?? "Failed",
           alert: true,
-          action: { kind: "connect", label: "Try again" },
+          action: hostKey ? { kind: "reviewHostKey", label: "Review host key" } : { kind: "connect", label: "Try again" },
+          hostKey: hostKey ? (u.failure.hostKey ?? undefined) : undefined,
+          changedKey: u.failure.kind === "hostKeyChanged" || undefined,
         };
       }
       return { ...row, state: "Disconnected", action: { kind: "connect", label: "Connect" } };
@@ -113,4 +129,33 @@ export function pathRows(
     more: Math.max(0, rows.length - max),
     direct: { title: "Everything else", hosts: "Direct", count: "", alert: false },
   };
+}
+
+// tunnelRow shows a local port: a SOCKS5 or TCP listener.
+export function tunnelRow(
+  t: Pick<TunnelView, "listen" | "upstream" | "target" | "state" | "error" | "addr" | "held">,
+  upstreams: Pick<UpstreamView, "name" | "state">[],
+  fromFile: boolean,
+): ConnRow {
+  const kind = t.target ? `TCP forward to ${t.target}` : "SOCKS5";
+  const how = t.upstream ? `through ${t.upstream}` : t.target ? "" : "routes by rules";
+  const row: ConnRow = { name: t.listen, description: [kind, how].filter(Boolean).join(" · "), state: "—", alert: false, ok: false };
+
+  if (fromFile) return row;
+
+  if (t.state === "listening") {
+    return { ...row, state: `Listening on ${t.addr || t.listen}`, ok: true, action: { kind: "stop", label: "Stop" } };
+  }
+  if (t.held) return { ...row, state: "Stopped by you", action: { kind: "start", label: "Start" } };
+  if (t.error) {
+    const inUse = /address already in use/.test(t.error);
+    return { ...row, state: inUse ? "Address in use" : "Couldn't listen", alert: true, action: { kind: "start", label: "Try again" } };
+  }
+
+  const pinned = upstreams.find((u) => u.name === t.upstream);
+  if (pinned && pinned.state !== "connected") {
+    return { ...row, state: `Waits for ${pinned.name}`, action: { kind: "start", label: `Connect ${pinned.name}` } };
+  }
+
+  return { ...row, state: "Stopped", action: { kind: "start", label: "Start" } };
 }

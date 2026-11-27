@@ -4,6 +4,10 @@ import (
 	"sync"
 )
 
+// EventWake carries the wake time (RFC 3339) after the Mac woke from
+// sleep: connection states may be stale until the next keepalive.
+const EventWake = "system:wake"
+
 // emitter sends an event to the window.
 type emitter interface {
 	Emit(name string, data ...any)

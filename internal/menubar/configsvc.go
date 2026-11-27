@@ -146,6 +146,10 @@ type TunnelView struct {
 	// State is a TunnelState name; empty when FromFile.
 	State string `json:"state,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Addr is the bound address while listening.
+	Addr string `json:"addr,omitempty"`
+	// Held is set while the user keeps it stopped.
+	Held bool `json:"held,omitempty"`
 }
 
 // ConfigHooks are the Go-side hooks of a ConfigService. They are values,
@@ -505,7 +509,7 @@ func (s *ConfigService) statusView(st Status) StatusView {
 	}
 
 	for _, t := range st.Tunnels {
-		tv := TunnelView{Listen: t.Name, Upstream: t.Upstream, Target: t.Target, State: t.State.String()}
+		tv := TunnelView{Listen: t.Name, Upstream: t.Upstream, Target: t.Target, State: t.State.String(), Addr: t.Addr, Held: t.Held}
 		if t.Err != nil {
 			tv.Error = t.Err.Error()
 		}

@@ -43,6 +43,10 @@ const busy = ref(false);
 const failed = ref("");
 
 async function run(a: Action): Promise<void> {
+  if (a === "changeLocalPort") {
+    emit("navigate", "ports");
+    return;
+  }
   if (a === "changePort" || a === "showLog") {
     emit("navigate", "settings", a === "showLog" ? "log" : "listen");
     return;

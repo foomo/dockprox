@@ -350,6 +350,8 @@ func TestController_StopTunnelDoesNotAffectProxyOrOtherTunnels(t *testing.T) {
 
 	assert.Equal(t, menubar.TunnelStopped, byName[firstAddr].State)
 	assert.Empty(t, byName[firstAddr].Addr)
+	assert.True(t, byName[firstAddr].Held)
+	assert.False(t, byName[secondAddr].Held)
 
 	assert.Equal(t, menubar.TunnelListening, byName[secondAddr].State)
 	assert.Equal(t, secondAddr, byName[secondAddr].Addr)

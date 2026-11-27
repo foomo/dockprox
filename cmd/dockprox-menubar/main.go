@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/internal/menubar"
@@ -126,6 +127,12 @@ func run(cfgPath string) error {
 				logger.Warn("auto-start failed", "err", err)
 			}
 		}()
+	})
+
+	// After sleep, connection states may be stale until the next keepalive;
+	// the window shows "Checking…" meanwhile.
+	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(*application.ApplicationEvent) {
+		emitter.Emit(menubar.EventWake, time.Now().Format(time.RFC3339))
 	})
 
 	app.OnShutdown(func() {

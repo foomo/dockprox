@@ -13,6 +13,7 @@ func init() {
 	application.RegisterEvent[StatusView](EventStatus)
 	application.RegisterEvent[[]string](EventLogLines)
 	application.RegisterEvent[CheckProgress](EventCheckProgress)
+	application.RegisterEvent[string](EventWake)
 }
 
 // Services returns the services the window binds to. The Wails bindings

@@ -28,3 +28,8 @@ export const LogLines = "log:lines";
  */
 export const Status = "status";
 
+/**
+ * Name of the custom event "system:wake".
+ */
+export const SystemWake = "system:wake";
+

@@ -36,7 +36,8 @@ function remove(i: number): void {
 
 <template>
   <section>
-    <div v-for="(_, i) in list" :key="i" class="card">
+    <div v-for="(it, i) in list" :key="i" class="card">
+      <slot name="head" :item="it" :index="i" />
       <div class="row">
         <span class="index">{{ i + 1 }}</span>
         <button type="button" title="Move up" :disabled="i === 0" @click="move(list, i, -1)">↑</button>

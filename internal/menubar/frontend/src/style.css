@@ -123,3 +123,9 @@ main > .dialog { max-width: none; }
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
 .tabs button[aria-selected="true"] { background: var(--selected); font-weight: 600; }
 .snippet { font: 12px ui-monospace, Menlo, monospace; background: var(--bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+
+/* Routes, Connections, Local ports */
+.badge { margin: 4px 0 0; font-size: 12px; }
+.card .live .group-row { padding: 0 0 10px; margin-bottom: 10px; border-bottom: 1px solid var(--sep); }
+label.inline { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.route .host .host-field { width: 100%; box-sizing: border-box; }

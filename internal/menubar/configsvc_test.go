@@ -512,6 +512,8 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 		Forwards: []menubar.ForwardStatus{{Name: "db", Addr: "127.0.0.1:5432"}},
 		Tunnels: []menubar.TunnelStatus{
 			{Name: "127.0.0.1:1081", Upstream: "bastion", State: menubar.TunnelStopped, Err: errors.New("address in use")},
+			{Name: "127.0.0.1:1082", State: menubar.TunnelListening, Addr: "127.0.0.1:1082"},
+			{Name: "127.0.0.1:1083", State: menubar.TunnelStopped, Held: true},
 		},
 	}
 
@@ -530,6 +532,8 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 	assert.Equal(t, []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}}, v.Forwards)
 	assert.Equal(t, []menubar.TunnelView{
 		{Listen: "127.0.0.1:1081", Upstream: "bastion", State: "stopped", Error: "address in use"},
+		{Listen: "127.0.0.1:1082", State: "listening", Addr: "127.0.0.1:1082"},
+		{Listen: "127.0.0.1:1083", State: "stopped", Held: true},
 	}, v.Tunnels)
 }
 

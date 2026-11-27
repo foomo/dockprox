@@ -46,6 +46,7 @@ function remove(name: string): void {
 <template>
   <section>
     <div v-for="name in names" :key="name" class="card" :data-upstream="name">
+      <slot name="head" :upstream="name" />
       <div class="row">
         <label>name
           <input
