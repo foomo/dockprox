@@ -3,7 +3,8 @@ package socks5server
 import (
 	"context"
 	"net"
-	"sync"
+
+	"github.com/foomo/dockprox/internal/serve"
 
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/upstream"
@@ -29,7 +30,6 @@ type Options struct {
 // blocks until the context is cancelled or the listener closes.
 type Server struct {
 	opts Options
-	mu   sync.Mutex
 	ln   net.Listener
 }
 
@@ -55,73 +55,14 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 }
 
 // Addr returns the listener's resolved address (host:port).
-func (s *Server) Addr() string {
-	s.mu.Lock()
-	ln := s.ln
-	s.mu.Unlock()
+func (s *Server) Addr() string { return s.ln.Addr().String() }
 
-	if ln == nil {
-		return ""
-	}
-
-	return ln.Addr().String()
-}
-
-// Close releases the listener. Idempotent.
-func (s *Server) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.ln == nil {
-		return nil
-	}
-
-	return s.ln.Close()
-}
+// Close releases the listener.
+func (s *Server) Close() error { return s.ln.Close() }
 
 // Serve accepts connections until ctx is cancelled or the listener closes.
-func (s *Server) Serve(ctx context.Context) error {
-	s.mu.Lock()
-	ln := s.ln
-	s.mu.Unlock()
-
-	if ln == nil {
-		return errors.New("listener closed")
-	}
-
-	// The listener is closed, and the close has finished, before Serve
-	// returns, so the address can be bound again right away.
-	stop, closed := make(chan struct{}), make(chan struct{})
-
-	go func() {
-		defer close(closed)
-
-		select {
-		case <-ctx.Done():
-		case <-stop:
-		}
-
-		_ = s.Close()
-	}()
-
-	defer func() {
-		close(stop)
-		<-closed
-	}()
-
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-
-			return errors.Wrap(err, "accept")
-		}
-
-		go s.handle(ctx, c)
-	}
-}
+// The listener is closed before Serve returns.
+func (s *Server) Serve(ctx context.Context) error { return serve.Accept(ctx, s.ln, s.handle) }
 
 func (s *Server) pick(host string) upstream.Dialer {
 	if s.opts.Dialer != nil {

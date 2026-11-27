@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/foomo/dockprox/internal/serve"
+
 	"github.com/pkg/errors"
 )
 
@@ -66,7 +68,7 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 		return
 	}
 
-	sent, recv := spliceClientUpstream(client, up)
+	sent, recv := serve.Splice(client, client, up)
 	s.opts.Logger.Info("conn", "host", host, "upstream", dialer.Name(),
 		"sent", sent, "recv", recv, "dial", dial, "dur", time.Since(start))
 }
@@ -181,21 +183,4 @@ func replyCodeFor(err error) byte {
 	}
 
 	return replyConnRefused
-}
-
-// spliceClientUpstream pumps both directions and returns the bytes sent
-// upstream (client to server) and received (server to client).
-func spliceClientUpstream(client net.Conn, up net.Conn) (int64, int64) {
-	sent, recv := make(chan int64, 1), make(chan int64, 1)
-
-	go func() {
-		n, _ := io.Copy(up, client)
-		sent <- n
-	}()
-	go func() {
-		n, _ := io.Copy(client, up)
-		recv <- n
-	}()
-
-	return <-sent, <-recv
 }

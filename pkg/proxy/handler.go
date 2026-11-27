@@ -4,11 +4,12 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/foomo/dockprox/internal/serve"
 
 	"github.com/foomo/dockprox/pkg/upstream"
 )
@@ -68,7 +69,7 @@ func (s *Server) handleConnect(ctx context.Context, client net.Conn, br *bufio.R
 
 	_, _ = fmt.Fprintf(client, "HTTP/1.1 200 Connection Established\r\n\r\n")
 
-	sent, recv := spliceClientServer(client, br, up)
+	sent, recv := serve.Splice(br, client, up)
 	s.opts.Logger.Info("conn", "host", host, "upstream", dialer.Name(),
 		"method", http.MethodConnect, "status", 200, "sent", sent, "recv", recv,
 		"dial", dial, "dur", time.Since(start))
@@ -144,24 +145,4 @@ func (s *Server) handleForward(ctx context.Context, client net.Conn, br *bufio.R
 
 func (s *Server) pick(host string) upstream.Dialer {
 	return s.opts.Router.Route(host)
-}
-
-// spliceClientServer pumps both directions and returns the bytes sent
-// upstream (client to server) and received (server to client).
-func spliceClientServer(client net.Conn, br *bufio.Reader, up net.Conn) (int64, int64) {
-	sent, recv := make(chan int64, 1), make(chan int64, 1)
-
-	go func() {
-		// drain any bytes already buffered in br first, then pump client.
-		n1, _ := io.Copy(up, br)
-
-		n2, _ := io.Copy(up, client)
-		sent <- n1 + n2
-	}()
-	go func() {
-		n, _ := io.Copy(client, up)
-		recv <- n
-	}()
-
-	return <-sent, <-recv
 }
