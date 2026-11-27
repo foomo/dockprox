@@ -39,7 +39,7 @@ type ApplyResult struct {
 
 // ItemResult is one part of a config change that failed.
 type ItemResult struct {
-	// Kind is "upstream", "listener" or "proxy".
+	// Kind is "listener" or "proxy".
 	Kind   string
 	Name   string
 	Action string
@@ -333,7 +333,7 @@ func (c *ProxyController) commitLocked( //nolint:funlen // the Commit steps of t
 		ctx, cancel := context.WithCancel(baseCtx)
 
 		c.mu.Lock()
-		c.dialerLife[ch.Name] = dialerCtx{d: d, ctx: ctx, cancel: cancel}
+		c.dialerLife[ch.Name] = dialerCtx{ctx: ctx, cancel: cancel}
 		c.mu.Unlock()
 
 		if cd, ok := d.(connDialer); ok {
@@ -358,7 +358,6 @@ func (c *ProxyController) commitLocked( //nolint:funlen // the Commit steps of t
 
 		c.mu.Lock()
 		h.srv = prep.listeners[addr]
-		h.ctx = tctx //nolint:fatcontext // one context per tunnel, not nested across iterations
 		h.cancel = tcancel
 		h.done = make(chan struct{})
 		c.tunnels[addr] = h
@@ -494,21 +493,10 @@ func (c *ProxyController) commitLocked( //nolint:funlen // the Commit steps of t
 	c.cfg = stored
 	c.mu.Unlock()
 
-	// 10 and 11. Start ends in StateError on any failed item, else running.
-	// A listener that cannot bind is not fatal: it keeps its bindErr, and
-	// StartTunnel retries it.
+	// 10 and 11. Start ends running. A proxy that cannot bind already
+	// failed Prepare. A listener that cannot bind is not fatal: it keeps
+	// its bindErr, and StartTunnel retries it.
 	if start {
-		for _, it := range res.Items {
-			if it.Err != nil && it.Kind != "listener" {
-				err := errors.Wrapf(it.Err, "%s %s", it.Kind, it.Name)
-				frs := c.failLocked(g, err)
-				rs.dialers = append(rs.dialers, frs.dialers...)
-				rs.lives = append(rs.lives, frs.lives...)
-
-				return rs, err
-			}
-		}
-
 		c.mu.Lock()
 		c.state = StateRunning
 		c.mu.Unlock()
@@ -530,8 +518,6 @@ func (c *ProxyController) newHandle(l config.Listener) *tunnelHandle {
 		upstream: l.Upstream,
 		dialer:   d,
 		listener: l,
-		routes:   c.routes,
-		logger:   c.logger,
 	}
 }
 

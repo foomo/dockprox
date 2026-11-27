@@ -16,13 +16,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
- * Appearance returns "system", "light" or "dark".
- */
-export function Appearance(): $CancellablePromise<string> {
-    return $Call.ByID(4010023844);
-}
-
-/**
  * InstallSudoers installs tun mode's sudoers drop-in; macOS asks for an
  * administrator password.
  */

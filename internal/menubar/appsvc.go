@@ -105,13 +105,6 @@ func (s *AppService) Prefs() (AppPrefs, error) {
 	return p, err
 }
 
-// Appearance returns "system", "light" or "dark".
-func (s *AppService) Appearance() (string, error) {
-	st, err := LoadSettings(s.path)
-
-	return st.AppearanceMode(), err
-}
-
 // SetAppearance saves and applies mode: "system", "light" or "dark".
 func (s *AppService) SetAppearance(mode string) error {
 	if !slices.Contains([]string{AppearanceSystem, AppearanceLight, AppearanceDark}, mode) {

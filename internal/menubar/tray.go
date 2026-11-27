@@ -4,7 +4,6 @@ package menubar
 
 import (
 	"context"
-	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -248,11 +247,7 @@ func (t *Tray) blinkTick() {
 }
 
 func (t *Tray) setIcon(icon []byte) {
-	if runtime.GOOS == "darwin" {
-		t.systray.SetTemplateIcon(icon)
-	} else {
-		t.systray.SetIcon(icon)
-	}
+	t.systray.SetTemplateIcon(icon)
 }
 
 // rebuildMenu builds the small menu: the version and status lines and the

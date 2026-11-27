@@ -201,10 +201,8 @@ type tunnelHandle struct {
 	// upstream replaces dialer.
 	upstream string
 	dialer   upstream.Dialer
-	// listener, routes and logger rebind the listener on StartTunnel.
+	// listener rebinds the listener on StartTunnel.
 	listener config.Listener
-	routes   upstream.Router
-	logger   *log.Logger
 	// stopped is set by StopTunnel and cleared by StartTunnel. A tunnel
 	// pinned to an upstream with a connection listens only while it is not
 	// stopped and that upstream is connected; see syncTunnels.
@@ -213,7 +211,6 @@ type tunnelHandle struct {
 	bindErr error
 
 	srv    listener.Server
-	ctx    context.Context //nolint:containedctx // supervisor handle: paired with cancel for later teardown, never threaded through calls
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -229,7 +226,6 @@ type proxyInstance struct {
 // ctx, which is cancelled when an apply or Stop releases the dialer, so a
 // late Up cannot bring a released dialer back.
 type dialerCtx struct {
-	d      upstream.Dialer
 	ctx    context.Context //nolint:containedctx // lifetime handle, paired with cancel
 	cancel context.CancelFunc
 }
@@ -646,7 +642,7 @@ func (c *ProxyController) bindTunnel(h *tunnelHandle, baseCtx context.Context) e
 
 	tctx, tcancel := context.WithCancel(baseCtx)
 
-	srv, err := listener.New(tctx, h.listener, h.dialer, h.routes, h.logger)
+	srv, err := listener.New(tctx, h.listener, h.dialer, c.routes, c.logger)
 	if err != nil {
 		tcancel()
 
@@ -662,7 +658,6 @@ func (c *ProxyController) bindTunnel(h *tunnelHandle, baseCtx context.Context) e
 
 	c.mu.Lock()
 	h.srv = srv
-	h.ctx = tctx
 	h.cancel = tcancel
 	h.done = make(chan struct{})
 	h.bindErr = nil
@@ -844,7 +839,6 @@ func (c *ProxyController) serveTunnel(h *tunnelHandle, tctx context.Context) {
 			}
 
 			cur.srv = nil
-			cur.ctx = nil
 			cur.cancel = nil
 			cur.done = nil
 		}
