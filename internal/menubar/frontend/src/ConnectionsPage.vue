@@ -41,8 +41,10 @@ function row(name: string): ConnRow {
 
   const target = u.addr || u.url || u.host || u.server || "";
   const description = [typeLabels[u.type] ?? u.type, target].filter(Boolean).join(" · ");
-  const isConn = ["ssh", "openconnect", "forward"].includes(u.type);
-  return { name, description, state: isConn && !s.fromFile ? "Not applied yet" : "", alert: false, ok: false };
+  // Types that get a live row once applied: ssh and openconnect in
+  // status.upstreams (Go isConnType), forward in status.forwards.
+  const hasLiveRow = ["ssh", "openconnect", "forward"].includes(u.type);
+  return { name, description, state: hasLiveRow && !s.fromFile ? "Not applied yet" : "", alert: false, ok: false };
 }
 </script>
 
