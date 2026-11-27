@@ -115,6 +115,7 @@ type Status struct {
 	LastError   error
 	Tunnels     []TunnelStatus
 	Forwards    []ForwardStatus
+	Proxies     []ProxyStatus
 	Upstreams   []UpstreamStatus
 	// Chrome is the loaded config's chrome section, or nil when the
 	// controller is not running or the section is absent.
@@ -137,6 +138,16 @@ type Status struct {
 type ForwardStatus struct {
 	Name string
 	// Addr is the upstream's configured fixed dial target ("host:port").
+	Addr string
+}
+
+// ProxyStatus describes one socks5 or http upstream. It has no state: the
+// proxy is dialed per request and holds no connection to open or close.
+type ProxyStatus struct {
+	Name string
+	// Type is the config type, socks5 or http.
+	Type string
+	// Addr is the proxy's host:port, without credentials.
 	Addr string
 }
 
@@ -1086,6 +1097,7 @@ func (c *ProxyController) statusLocked() Status {
 	if c.cfg != nil {
 		st.Chrome = c.cfg.Chrome
 		st.Forwards = forwardStatus(c.cfg)
+		st.Proxies = proxyStatus(c.cfg)
 		st.Upstreams = c.upstreamStatusLocked()
 	}
 
@@ -1100,6 +1112,28 @@ func forwardStatus(cfg *config.Config) []ForwardStatus {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Upstreams)) {
 		if u := cfg.Upstreams[name]; u.Type == config.UpstreamForward {
 			out = append(out, ForwardStatus{Name: name, Addr: u.Addr})
+		}
+	}
+
+	return out
+}
+
+// proxyStatus lists the config's socks5 and http upstreams, sorted by name.
+func proxyStatus(cfg *config.Config) []ProxyStatus {
+	var out []ProxyStatus
+
+	for _, name := range slices.Sorted(maps.Keys(cfg.Upstreams)) {
+		switch u := cfg.Upstreams[name]; u.Type {
+		case config.UpstreamSocks5:
+			out = append(out, ProxyStatus{Name: name, Type: u.Type, Addr: u.Addr})
+		case config.UpstreamHTTP:
+			// Only the host: the URL may carry credentials.
+			addr := ""
+			if p, err := url.Parse(u.URL); err == nil {
+				addr = p.Host
+			}
+
+			out = append(out, ProxyStatus{Name: name, Type: u.Type, Addr: addr})
 		}
 	}
 

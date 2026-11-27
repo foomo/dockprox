@@ -114,6 +114,7 @@ type StatusView struct {
 	FromFile  bool           `json:"fromFile,omitempty"`
 	Upstreams []UpstreamView `json:"upstreams"`
 	Forwards  []ForwardView  `json:"forwards"`
+	Proxies   []ProxyView    `json:"proxies"`
 	Tunnels   []TunnelView   `json:"tunnels"`
 }
 
@@ -136,6 +137,13 @@ type UpstreamView struct {
 type ForwardView struct {
 	Name string `json:"name"`
 	Addr string `json:"addr"`
+}
+
+// ProxyView is a socks5 or http upstream in a StatusView. It has no state.
+type ProxyView struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Addr string `json:"addr,omitempty"`
 }
 
 // TunnelView is a listener in a StatusView.
@@ -469,6 +477,7 @@ func (s *ConfigService) statusView(st Status) StatusView {
 		Autoconnect: st.Autoconnect,
 		Upstreams:   []UpstreamView{},
 		Forwards:    []ForwardView{},
+		Proxies:     []ProxyView{},
 		Tunnels:     []TunnelView{},
 	}
 
@@ -506,6 +515,10 @@ func (s *ConfigService) statusView(st Status) StatusView {
 
 	for _, f := range st.Forwards {
 		v.Forwards = append(v.Forwards, ForwardView(f))
+	}
+
+	for _, p := range st.Proxies {
+		v.Proxies = append(v.Proxies, ProxyView(p))
 	}
 
 	for _, t := range st.Tunnels {
@@ -546,6 +559,10 @@ func (s *ConfigService) fileConnections(v *StatusView) {
 
 	for _, f := range forwardStatus(cfg) {
 		v.Forwards = append(v.Forwards, ForwardView(f))
+	}
+
+	for _, p := range proxyStatus(cfg) {
+		v.Proxies = append(v.Proxies, ProxyView(p))
 	}
 
 	ls := slices.SortedFunc(slices.Values(cfg.Listeners), func(a, b config.Listener) int {

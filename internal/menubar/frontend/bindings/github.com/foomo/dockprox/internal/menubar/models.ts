@@ -469,6 +469,35 @@ export class Preview {
 }
 
 /**
+ * ProxyView is a socks5 or http upstream in a StatusView. It has no state.
+ */
+export class ProxyView {
+    "name": string;
+    "type": string;
+    "addr"?: string;
+
+    /** Creates a new ProxyView instance. */
+    constructor($$source: Partial<ProxyView> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProxyView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProxyView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ProxyView($$parsedSource as Partial<ProxyView>);
+    }
+}
+
+/**
  * RouteResult says where a host goes.
  */
 export class RouteResult {
@@ -653,6 +682,7 @@ export class StatusView {
     "fromFile"?: boolean;
     "upstreams": UpstreamView[];
     "forwards": ForwardView[];
+    "proxies": ProxyView[];
     "tunnels": TunnelView[];
 
     /** Creates a new StatusView instance. */
@@ -672,6 +702,9 @@ export class StatusView {
         if (!("forwards" in $$source)) {
             this["forwards"] = [];
         }
+        if (!("proxies" in $$source)) {
+            this["proxies"] = [];
+        }
         if (!("tunnels" in $$source)) {
             this["tunnels"] = [];
         }
@@ -687,6 +720,7 @@ export class StatusView {
         const $$createField9_0 = $$createType17;
         const $$createField10_0 = $$createType19;
         const $$createField11_0 = $$createType21;
+        const $$createField12_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("lastApply" in $$parsedSource) {
             $$parsedSource["lastApply"] = $$createField3_0($$parsedSource["lastApply"]);
@@ -697,8 +731,11 @@ export class StatusView {
         if ("forwards" in $$parsedSource) {
             $$parsedSource["forwards"] = $$createField10_0($$parsedSource["forwards"]);
         }
+        if ("proxies" in $$parsedSource) {
+            $$parsedSource["proxies"] = $$createField11_0($$parsedSource["proxies"]);
+        }
         if ("tunnels" in $$parsedSource) {
-            $$parsedSource["tunnels"] = $$createField11_0($$parsedSource["tunnels"]);
+            $$parsedSource["tunnels"] = $$createField12_0($$parsedSource["tunnels"]);
         }
         return new StatusView($$parsedSource as Partial<StatusView>);
     }
@@ -795,7 +832,7 @@ export class TestResult {
      */
     static createFrom($$source: any = {}): TestResult {
         const $$createField1_0 = $$createType8;
-        const $$createField6_0 = $$createType23;
+        const $$createField6_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -889,7 +926,7 @@ export class UpstreamView {
      * Creates a new UpstreamView instance from a string or object.
      */
     static createFrom($$source: any = {}): UpstreamView {
-        const $$createField5_0 = $$createType23;
+        const $$createField5_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("failure" in $$parsedSource) {
             $$parsedSource["failure"] = $$createField5_0($$parsedSource["failure"]);
@@ -919,7 +956,9 @@ const $$createType16 = UpstreamView.createFrom;
 const $$createType17 = $Create.Array($$createType16);
 const $$createType18 = ForwardView.createFrom;
 const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = TunnelView.createFrom;
+const $$createType20 = ProxyView.createFrom;
 const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = Failure.createFrom;
-const $$createType23 = $Create.Nullable($$createType22);
+const $$createType22 = TunnelView.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = Failure.createFrom;
+const $$createType25 = $Create.Nullable($$createType24);

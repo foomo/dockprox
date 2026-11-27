@@ -3,6 +3,7 @@ import type {
   ForwardView,
   HostKeyView,
   PathView,
+  ProxyView,
   TunnelView,
   UpstreamView,
 } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
@@ -99,6 +100,14 @@ export function forwardRow(f: Pick<ForwardView, "name" | "addr">, answering: boo
   if (answering === undefined) return { ...row, state: "Checking…" };
 
   return answering ? { ...row, state: "Answering", ok: true } : { ...row, state: "Not answering", alert: true };
+}
+
+// proxyRow shows a SOCKS5 or HTTP proxy. It has no state: the proxy is
+// dialed per request, with no connection to open or close.
+export function proxyRow(p: Pick<ProxyView, "name" | "type" | "addr">): ConnRow {
+  const description = [typeLabels[p.type] ?? p.type, p.addr].filter(Boolean).join(" · ");
+
+  return { name: p.name, description, state: "—", alert: false, ok: false };
 }
 
 // cap shows at most max rows, failed first, then working, then the rest,

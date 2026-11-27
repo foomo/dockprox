@@ -455,6 +455,12 @@ upstreams:
   db:
     type: forward
     addr: "127.0.0.1:5432"
+  corp:
+    type: http
+    url: "http://me:secret@proxy.corp:3128"
+  sock:
+    type: socks5
+    addr: "127.0.0.1:1090"
 listeners:
   - listen: "127.0.0.1:1081"
     upstream: bastion
@@ -480,6 +486,10 @@ func TestConfigService_StatusStoppedReadsFile(t *testing.T) {
 			{Name: "vpn", Type: "openconnect", Target: "vpn.example.com"},
 		},
 		Forwards: []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}},
+		Proxies: []menubar.ProxyView{
+			{Name: "corp", Type: "http", Addr: "proxy.corp:3128"},
+			{Name: "sock", Type: "socks5", Addr: "127.0.0.1:1090"},
+		},
 		Tunnels: []menubar.TunnelView{
 			{Listen: "127.0.0.1:1080", Target: "db.internal:5432"},
 			{Listen: "127.0.0.1:1081", Upstream: "bastion"},
@@ -510,6 +520,7 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 			{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnDisconnected, Err: errors.New("login failed")},
 		},
 		Forwards: []menubar.ForwardStatus{{Name: "db", Addr: "127.0.0.1:5432"}},
+		Proxies:  []menubar.ProxyStatus{{Name: "sock", Type: "socks5", Addr: "127.0.0.1:1090"}},
 		Tunnels: []menubar.TunnelStatus{
 			{Name: "127.0.0.1:1081", Upstream: "bastion", State: menubar.TunnelStopped, Err: errors.New("address in use")},
 			{Name: "127.0.0.1:1082", State: menubar.TunnelListening, Addr: "127.0.0.1:1082"},
@@ -530,6 +541,7 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 		},
 	}, v.Upstreams)
 	assert.Equal(t, []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}}, v.Forwards)
+	assert.Equal(t, []menubar.ProxyView{{Name: "sock", Type: "socks5", Addr: "127.0.0.1:1090"}}, v.Proxies)
 	assert.Equal(t, []menubar.TunnelView{
 		{Listen: "127.0.0.1:1081", Upstream: "bastion", State: "stopped", Error: "address in use"},
 		{Listen: "127.0.0.1:1082", State: "listening", Addr: "127.0.0.1:1082"},

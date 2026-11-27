@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type CheckStatus, type Route, progressLabel, resultView, routeView } from "./check";
-import { cap, forwardRow, pathRows, tunnelRow, upstreamRow } from "./connections";
+import { cap, forwardRow, pathRows, proxyRow, tunnelRow, upstreamRow } from "./connections";
 
 const target = { host: "myregistry.azurecr.io", port: 443, defaultPort: true };
 const viaBastion: Route = {
@@ -228,6 +228,19 @@ describe("forwardRow", () => {
     [true, true, "—"],
   ])("%p fromFile=%p", (answering, fromFile, state) => {
     expect(forwardRow(f, answering, fromFile).state).toBe(state);
+  });
+});
+
+describe("proxyRow", () => {
+  test("type and address, no state or action", () => {
+    expect(proxyRow({ name: "corp", type: "http", addr: "proxy.corp:3128" })).toEqual({
+      name: "corp",
+      description: "HTTP proxy · proxy.corp:3128",
+      state: "—",
+      alert: false,
+      ok: false,
+    });
+    expect(proxyRow({ name: "sock", type: "socks5" }).description).toBe("SOCKS5 proxy");
   });
 });
 

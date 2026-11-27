@@ -125,7 +125,7 @@ async function run(a: Action): Promise<void> {
     </section>
     <template v-else>
       <CheckHost :status="status" @navigate="(s, a) => emit('navigate', s, a)" @tools="tools = true" />
-      <ConnectionsGroup v-if="status.upstreams.length || status.forwards.length" :status="status" @navigate="emit('navigate', $event)" />
+      <ConnectionsGroup v-if="status.upstreams.length || status.forwards.length || status.proxies.length" :status="status" @navigate="emit('navigate', $event)" />
       <PathsGroup :status="status" :paths="paths" @navigate="emit('navigate', $event)" />
     </template>
   </template>

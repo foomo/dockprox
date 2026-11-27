@@ -26,6 +26,7 @@ export {
     HostKeyView,
     PathView,
     Preview,
+    ProxyView,
     RouteResult,
     RuleRef,
     SaveResult,

@@ -5,7 +5,7 @@ import { type Ref, computed, inject, ref } from "vue";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ConnRowView from "./ConnRow.vue";
 import HostKeySheet from "./HostKeySheet.vue";
-import { cap, forwardRow, upstreamRow } from "./connections";
+import { cap, forwardRow, proxyRow, upstreamRow } from "./connections";
 import type { Section } from "./status";
 import { useConnActions } from "./useConnActions";
 import { useProbe } from "./useProbe";
@@ -22,6 +22,7 @@ const rows = computed(() => {
   return cap([
     ...s.upstreams.map((u) => upstreamRow(u, s.autoconnect, !!s.fromFile, checking.value)),
     ...s.forwards.map((f) => forwardRow(f, answering.value[f.name], !!s.fromFile)),
+    ...s.proxies.map(proxyRow),
   ]);
 });
 </script>
