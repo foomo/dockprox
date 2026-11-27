@@ -202,7 +202,7 @@ func (c *ProxyController) apply(g uint64, old, new *config.Config, source string
 		return res, errors.Wrap(err, "registry")
 	}
 
-	prep, err := c.prepareBinds(plan, new)
+	prep, err := c.prepareBinds(plan, new, old == nil)
 	if err != nil {
 		c.pool.Discard(pd)
 		return res, err
@@ -230,8 +230,10 @@ func (c *ProxyController) apply(g uint64, old, new *config.Config, source string
 // prepareBinds binds what can be bound before Commit: added unpinned
 // listeners and a new proxy address, unless the address moves from another
 // holder (plan.Reused). Every other bind needs a dialer that exists only
-// after pool.Commit, or an address that Commit frees first.
-func (c *ProxyController) prepareBinds(plan supervisor.Plan, new *config.Config) (*prepared, error) { //nolint:predeclared // matches apply
+// after pool.Commit, or an address that Commit frees first. At start
+// there is nothing to keep, so listeners are left to Commit, where a
+// failed bind is that listener's error instead of failing the start.
+func (c *ProxyController) prepareBinds(plan supervisor.Plan, new *config.Config, start bool) (*prepared, error) { //nolint:predeclared // matches apply
 	p := &prepared{listeners: map[string]listener.Server{}}
 	reused := setOf(plan.Reused)
 	newL := listenersByAddr(new)
@@ -239,7 +241,7 @@ func (c *ProxyController) prepareBinds(plan supervisor.Plan, new *config.Config)
 
 	for _, ch := range plan.Listeners {
 		l := newL[ch.Listen]
-		if ch.Action != supervisor.Add || reused[ch.Listen] || l.Upstream != "" {
+		if start || ch.Action != supervisor.Add || reused[ch.Listen] || l.Upstream != "" {
 			continue
 		}
 
@@ -493,9 +495,11 @@ func (c *ProxyController) commitLocked( //nolint:funlen // the Commit steps of t
 	c.mu.Unlock()
 
 	// 10 and 11. Start ends in StateError on any failed item, else running.
+	// A listener that cannot bind is not fatal: it keeps its bindErr, and
+	// StartTunnel retries it.
 	if start {
 		for _, it := range res.Items {
-			if it.Err != nil {
+			if it.Err != nil && it.Kind != "listener" {
 				err := errors.Wrapf(it.Err, "%s %s", it.Kind, it.Name)
 				frs := c.failLocked(g, err)
 				rs.dialers = append(rs.dialers, frs.dialers...)

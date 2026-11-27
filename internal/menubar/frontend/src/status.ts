@@ -37,7 +37,7 @@ export function card(s: Status | null): Card {
   }
 }
 
-export type Action = "start" | "stop" | "changePort" | "changeLocalPort" | "installSudoers" | "openPrivacy" | "showLog";
+export type Action = "start" | "stop" | "changePort" | "installSudoers" | "openPrivacy" | "showLog";
 
 export type Row = {
   title: string;
@@ -87,16 +87,11 @@ export function statusRow(s: Status | null, time: (iso: string) => string = form
 function startError(raw: string, listen: string): Row {
   const row: Row = { title: "Dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["start", "showLog"] };
 
-  const listener = raw.match(/listener "([^"]+)"/);
-
   if (raw.includes("brew install openconnect")) {
     row.detail = "openconnect is not installed. Install it with: brew install openconnect ocproxy";
   } else if (raw.includes("tun mode needs passwordless sudo")) {
     row.detail = "A VPN in tun mode needs the sudoers file, so openconnect can run with sudo.";
     row.actions = ["installSudoers", "showLog"];
-  } else if (/address already in use/.test(raw) && listener) {
-    row.detail = `Local port ${listener[1]} is already in use by another app.`;
-    row.actions = ["changeLocalPort", "start", "showLog"];
   } else if (/address already in use/.test(raw)) {
     const addr = raw.match(/listen tcp (\S+): bind/)?.[1] ?? listen;
     row.detail = addr ? `${addr} is already in use by another app.` : "The listen address is already in use by another app.";
@@ -120,7 +115,6 @@ export const actionLabels: Record<Action, string> = {
   start: "Start",
   stop: "Stop",
   changePort: "Change the port",
-  changeLocalPort: "Change the local port",
   installSudoers: "Install sudoers file…",
   openPrivacy: "Open Privacy & Security",
   showLog: "Show log",

@@ -53,20 +53,6 @@ describe("statusRow", () => {
       },
     ],
     [
-      "local port in use",
-      {
-        state: "error",
-        listenAddr: listen,
-        lastError: 'listener "127.0.0.1:1080": listen: listen tcp 127.0.0.1:1080: bind: address already in use',
-      },
-      {
-        title: "Dockprox couldn't start",
-        detail: "Local port 127.0.0.1:1080 is already in use by another app.",
-        raw: 'listener "127.0.0.1:1080": listen: listen tcp 127.0.0.1:1080: bind: address already in use',
-        actions: ["changeLocalPort", "start", "showLog"],
-      },
-    ],
-    [
       "openconnect missing",
       { state: "error", lastError: "openconnect not found in $PATH or [/opt/homebrew/bin] (brew install openconnect ocproxy)" },
       {

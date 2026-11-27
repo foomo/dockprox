@@ -104,7 +104,7 @@ The window has a sidebar with the status and five sections. Closing it keeps the
 | **Overview** | The status with **Start** / **Stop**, and why a start failed with the fix (change the port, install the sudoers file). **Check a host** says which route a host takes as you type, and **Test connection** dials it through the same path the proxy uses, with a plain reason and next step when it fails (an untrusted host key can be reviewed and pinned from there). Below: the connections and where traffic goes. |
 | **Routes** | Add a route at the top; routes grouped by path, collapsed until opened. A host that an earlier rule always matches first is marked "Never applies". **Order** lists the rules in file order to move them; the first match wins. |
 | **Connections** | Each upstream with its live state, connect / disconnect, and the host-key review; open one to edit it. **Add connection** adds a new one on top. |
-| **Local ports** | Each SOCKS5 or TCP listener with its state and start / stop; open one to edit it. |
+| **Local ports** | Each SOCKS5 or TCP listener with its state and start / stop; open one to edit it. A listener whose address is taken shows **Address in use** with **Try again**; the proxy and the other listeners run. |
 | **Settings** | Appearance (System / Light / Dark), **Connect automatically** (autoconnect), **Start at login**, the config file (show in Finder, open in editor), the general fields, Chrome with **Open Chrome**, the tun-mode sudoers file (install, show in Finder) and the live log with **Show log file in Finder**. |
 
 Edits on Routes, Connections, Local ports and Settings form one draft; **Save…** writes it to the config file,

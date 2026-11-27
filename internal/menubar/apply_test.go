@@ -513,6 +513,28 @@ func TestApply_ListenerBindFailureIsItemError(t *testing.T) {
 	require.NoError(t, h.tunnel(sock).Err)
 }
 
+// A listener that cannot bind at Start fails on its own: the proxy and
+// the other listeners run, and Try again binds it once the address is free.
+func TestStart_ListenerBindFailureIsItemError(t *testing.T) {
+	p := ports(t, 3)
+	proxyAddr, taken, other := p[0], p[1], p[2]
+	free := holdAddr(t, taken)
+
+	h := startHarness(t, proxyAddr, "listeners:\n  - type: tcp\n    listen: "+taken+"\n    target: a.test:1\n"+
+		"  - type: tcp\n    listen: "+other+"\n    target: b.test:1\n")
+
+	assert.True(t, listening(proxyAddr))
+	assert.True(t, listening(other))
+	assert.Equal(t, menubar.TunnelStopped, h.tunnel(taken).State)
+	require.Error(t, h.tunnel(taken).Err)
+	assert.Contains(t, h.tunnel(taken).Err.Error(), "address already in use")
+
+	free()
+	require.NoError(t, h.c.StartTunnel(taken))
+	assert.True(t, listening(taken))
+	require.NoError(t, h.tunnel(taken).Err)
+}
+
 func TestApply_PrepareFailureChangesNothing(t *testing.T) {
 	p := ports(t, 2)
 	proxyAddr, sock := p[0], p[1]
@@ -643,30 +665,21 @@ func TestApply_WhileStopped(t *testing.T) {
 	assert.Equal(t, menubar.StateStopped, h.c.Snapshot().State)
 }
 
-func TestStart_PrepareErrorEndsInError(t *testing.T) {
-	p := ports(t, 2)
-	proxyAddr, sock := p[0], p[1]
-	h := newHarness(t, proxyAddr, "listeners:\n  - listen: "+sock+"\n")
-	free := holdAddr(t, sock)
-
-	require.Error(t, h.c.Start())
-	assert.Equal(t, menubar.StateError, h.c.Snapshot().State)
-
-	free()
-	require.NoError(t, h.c.Start())
-	assert.Equal(t, menubar.StateRunning, h.c.Snapshot().State)
-}
-
-func TestStart_ItemErrorEndsInErrorAndClosesDialers(t *testing.T) {
-	p := ports(t, 2)
-	proxyAddr, sock := p[0], p[1]
-	h := newHarness(t, proxyAddr, "upstreams:\n"+sshUp("a")+"  d:\n    type: direct\nlisteners:\n  - listen: "+sock+
-		"\n    upstream: d\nrules:\n  - match: a.test\n    upstream: a\n")
-	holdAddr(t, sock)
+// A proxy address that is taken fails the start and closes the dialers
+// it built; a taken listener address does not (see
+// TestStart_ListenerBindFailureIsItemError).
+func TestStart_ProxyBindErrorEndsInErrorAndClosesDialers(t *testing.T) {
+	proxyAddr := freePort(t)
+	h := newHarness(t, proxyAddr, "upstreams:\n"+sshUp("a")+"rules:\n  - match: a.test\n    upstream: a\n")
+	free := holdAddr(t, proxyAddr)
 
 	require.Error(t, h.c.Start())
 	assert.Equal(t, menubar.StateError, h.c.Snapshot().State)
 	assert.Equal(t, int32(1), h.b.get("a").closes.Load())
+
+	free()
+	require.NoError(t, h.c.Start())
+	assert.Equal(t, menubar.StateRunning, h.c.Snapshot().State)
 }
 
 func TestUnexpectedProxyExitEndsInError(t *testing.T) {
