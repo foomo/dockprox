@@ -236,7 +236,7 @@ func (c *ProxyController) apply(g uint64, old, new *config.Config, source string
 func (c *ProxyController) prepareBinds(plan supervisor.Plan, new *config.Config, start bool) (*prepared, error) { //nolint:predeclared // matches apply
 	p := &prepared{listeners: map[string]listener.Server{}}
 	reused := setOf(plan.Reused)
-	newL := listenersByAddr(new)
+	newL := supervisor.ListenersByAddr(new)
 	ctx := context.Background() // used only to bind
 
 	for _, ch := range plan.Listeners {
@@ -349,7 +349,7 @@ func (c *ProxyController) commitLocked( //nolint:funlen // the Commit steps of t
 
 	c.routes.Store(m, reg)
 
-	newL := listenersByAddr(new)
+	newL := supervisor.ListenersByAddr(new)
 
 	// 3. Handles for the listeners Prepare bound.
 	for _, addr := range slices.Sorted(maps.Keys(prep.listeners)) {
@@ -574,15 +574,6 @@ func (c *ProxyController) costOf(plan supervisor.Plan, old *config.Config) []Cos
 		}
 
 		out = append(out, CostItem{Upstream: ch.Name, State: st.String(), Reason: reason})
-	}
-
-	return out
-}
-
-func listenersByAddr(cfg *config.Config) map[string]config.Listener {
-	out := make(map[string]config.Listener, len(cfg.Listeners))
-	for _, l := range cfg.Listeners {
-		out[l.Listen] = l
 	}
 
 	return out

@@ -125,15 +125,7 @@ func run(cfgPath string) error {
 		FullDiskAccess: menubar.HasFullDiskAccess,
 		ConfigPath:     cfgPath,
 		LaunchChrome: func(ctx context.Context) error {
-			st := ctrl.Snapshot()
-			if st.State != menubar.StateRunning {
-				return errors.New("start Dockprox first")
-			}
-
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-
-			return menubar.LaunchChrome(ctx, st.ListenAddr, st.Chrome)
+			return menubar.LaunchChromeFor(ctx, ctrl.Snapshot())
 		},
 	})
 

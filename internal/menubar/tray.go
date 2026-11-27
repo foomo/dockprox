@@ -12,9 +12,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// launchTimeout bounds the Chrome launch (profile mkdir plus `open`).
-const launchTimeout = 10 * time.Second
-
 // blinkInterval is how long each frame of the connecting blink shows.
 const blinkInterval = 500 * time.Millisecond
 
@@ -308,10 +305,7 @@ func (t *Tray) rebuildMenu() {
 	// Isolated Chrome profile pointed at the proxy; needs it running.
 	menu.Add("Launch Chrome").OnClick(func(_ *application.Context) {
 		t.runBusy("launch Chrome", func() error {
-			ctx, cancel := context.WithTimeout(context.Background(), launchTimeout)
-			defer cancel()
-
-			return LaunchChrome(ctx, snap.ListenAddr, snap.Chrome)
+			return LaunchChromeFor(context.Background(), snap)
 		})
 	}).SetEnabled(snap.State == StateRunning)
 

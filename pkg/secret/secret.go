@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -191,16 +192,27 @@ func (r *Resolver) run(ctx context.Context, args []string) (string, error) {
 	return strings.TrimRight(string(out), "\r\n"), nil
 }
 
-func (r *Resolver) lookPath(name string) (string, error) {
+// FindExecutable returns the path of the executable name, looked up in
+// $PATH and then in dirs, which covers an app started without the shell's
+// PATH.
+func FindExecutable(name string, dirs []string) (string, bool) {
 	if p, err := exec.LookPath(name); err == nil {
-		return p, nil
+		return p, true
 	}
 
-	for _, dir := range r.searchDirs {
-		p := dir + "/" + name
+	for _, dir := range dirs {
+		p := filepath.Join(dir, name)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-			return p, nil
+			return p, true
 		}
+	}
+
+	return "", false
+}
+
+func (r *Resolver) lookPath(name string) (string, error) {
+	if p, ok := FindExecutable(name, r.searchDirs); ok {
+		return p, nil
 	}
 
 	err := fmt.Errorf("%s not found in $PATH or %v", name, r.searchDirs)

@@ -117,7 +117,7 @@ func Diff(old, new *config.Config) Plan { //nolint:predeclared // mirrors the do
 		p.Upstreams = append(p.Upstreams, c)
 	}
 
-	oldL, newL := listenersByAddr(old), listenersByAddr(new)
+	oldL, newL := ListenersByAddr(old), ListenersByAddr(new)
 
 	for _, addr := range unionKeys(oldL, newL) {
 		c := ListenerChange{Listen: addr, Action: Keep}
@@ -245,7 +245,8 @@ func pastTense(a Action) string {
 	}
 }
 
-func listenersByAddr(cfg *config.Config) map[string]config.Listener {
+// ListenersByAddr returns the listeners of cfg keyed by listen address.
+func ListenersByAddr(cfg *config.Config) map[string]config.Listener {
 	out := make(map[string]config.Listener, len(cfg.Listeners))
 	for _, l := range cfg.Listeners {
 		out[l.Listen] = l

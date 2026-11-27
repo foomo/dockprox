@@ -166,12 +166,12 @@ func loadConfig(f *serveFlags) (*config.Config, error) {
 	}
 
 	for _, r := range f.rules {
-		i := strings.IndexByte(r, '=')
-		if i <= 0 {
+		match, up, ok := strings.Cut(r, "=")
+		if !ok || match == "" {
 			return nil, errors.Errorf("rule %q: expected PATTERN=UPSTREAM", r)
 		}
 
-		cfg.Rules = append(cfg.Rules, config.Rule{Match: r[:i], Upstream: r[i+1:]})
+		cfg.Rules = append(cfg.Rules, config.Rule{Match: match, Upstream: up})
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -182,12 +182,11 @@ func loadConfig(f *serveFlags) (*config.Config, error) {
 }
 
 func parseUpstreamFlag(s string) (string, config.Upstream, error) {
-	i := strings.IndexByte(s, '=')
-	if i <= 0 {
+	name, raw, ok := strings.Cut(s, "=")
+	if !ok || name == "" {
 		return "", config.Upstream{}, errors.Errorf("upstream %q: expected NAME=URL", s)
 	}
 
-	name, raw := s[:i], s[i+1:]
 	switch {
 	case strings.HasPrefix(raw, "socks5://"):
 		return name, config.Upstream{Type: config.UpstreamSocks5, Addr: strings.TrimPrefix(raw, "socks5://")}, nil

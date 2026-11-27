@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/pkg/errors"
@@ -26,6 +27,22 @@ const chromeProfileSubpath = "dockprox/chrome"
 // instance: ~/Library/Application Support/dockprox/chrome on macOS.
 func ChromeProfileDir() string {
 	return filepath.Join(homeDir(), "Library", "Application Support", chromeProfileSubpath)
+}
+
+// launchTimeout bounds the Chrome launch (profile mkdir plus `open`).
+const launchTimeout = 10 * time.Second
+
+// LaunchChromeFor launches Chrome for the proxy in st, which must be
+// running, bounded by launchTimeout.
+func LaunchChromeFor(ctx context.Context, st Status) error {
+	if st.State != StateRunning {
+		return errors.New("start Dockprox first")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, launchTimeout)
+	defer cancel()
+
+	return LaunchChrome(ctx, st.ListenAddr, st.Chrome)
 }
 
 // LaunchChrome starts an isolated Chrome instance whose traffic goes

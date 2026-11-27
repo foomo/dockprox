@@ -731,15 +731,8 @@ func (c *Client) setState(s sshclient.ConnState) {
 }
 
 func lookPath(name string) (string, error) {
-	if p, err := exec.LookPath(name); err == nil {
+	if p, ok := secret.FindExecutable(name, searchDirs); ok {
 		return p, nil
-	}
-
-	for _, dir := range searchDirs {
-		p := filepath.Join(dir, name)
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-			return p, nil
-		}
 	}
 
 	return "", errors.Errorf("%s not found in $PATH or %v (brew install openconnect ocproxy)", name, searchDirs)

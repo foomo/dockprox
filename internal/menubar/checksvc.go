@@ -2,7 +2,6 @@ package menubar
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -391,15 +390,7 @@ func (s *CheckService) config() (cfg *config.Config, fromFile bool, err error) {
 		return cfg, false, nil
 	}
 
-	src, err := os.ReadFile(s.path)
-	if err != nil {
-		return nil, true, errors.Wrap(err, "read config")
-	}
+	cfg, err = loadFileDefaults(s.path)
 
-	raw, err := config.LoadRawBytes(src)
-	if err != nil {
-		return nil, true, err
-	}
-
-	return config.WithDefaults(raw), true, nil
+	return cfg, true, err
 }

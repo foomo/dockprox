@@ -533,22 +533,32 @@ func (s *ConfigService) statusView(st Status) StatusView {
 	return v
 }
 
+// loadFileDefaults reads the config file at path, parsed raw (no Validate)
+// and with defaults filled in.
+func loadFileDefaults(path string) (*config.Config, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.Wrap(err, "read config")
+	}
+
+	raw, err := config.LoadRawBytes(src)
+	if err != nil {
+		return nil, err
+	}
+
+	return config.WithDefaults(raw), nil
+}
+
 // fileConnections fills v's listen address and connections from the
 // config file. A file that parses but does not validate still lists them,
 // so the window is not blank while the error is fixed. It leaves them empty
 // when the file does not parse; the status carries that error elsewhere.
 func (s *ConfigService) fileConnections(v *StatusView) {
-	src, err := os.ReadFile(s.path)
+	cfg, err := loadFileDefaults(s.path)
 	if err != nil {
 		return
 	}
 
-	raw, err := config.LoadRawBytes(src)
-	if err != nil {
-		return
-	}
-
-	cfg := config.WithDefaults(raw)
 	v.FromFile = true
 	v.ListenAddr = cfg.Listen
 
