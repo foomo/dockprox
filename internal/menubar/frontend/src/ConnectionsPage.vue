@@ -50,7 +50,7 @@ function row(name: string): ConnRow {
     <div class="row-title">No connections yet</div>
     <p class="row-detail">A connection is a jumphost, VPN or proxy that routes can send hosts through.</p>
   </section>
-  <p v-else-if="status.fromFile" class="muted">Shown from the config file. Live state appears when dockprox runs.</p>
+  <p v-else-if="status.fromFile" class="muted">Shown from the config file. Live state appears when Dockprox runs.</p>
   <p v-if="failed" class="row-raw">{{ failed }}</p>
 
   <UpstreamsPage :root="root" :cfg="cfg" :errors="errors" :renames="renames" :file-names="fileNames" collapsible>

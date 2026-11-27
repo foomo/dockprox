@@ -34,7 +34,7 @@ function row(l: { listen?: string; upstream?: string; target?: string }): ConnRo
       jumphost.
     </p>
   </section>
-  <p v-else-if="status.fromFile" class="muted">Shown from the config file. Live state appears when dockprox runs.</p>
+  <p v-else-if="status.fromFile" class="muted">Shown from the config file. Live state appears when Dockprox runs.</p>
   <p v-if="failed" class="row-raw">{{ failed }}</p>
 
   <ListPage :root="root" :cfg="cfg" :errors="errors" field="listeners" item="Listener" collapsible unordered add-label="Add local port">

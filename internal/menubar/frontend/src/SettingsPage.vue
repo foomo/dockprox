@@ -114,7 +114,7 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
     <div class="group-row">
       <label class="grow" for="login">
         <div>Start at login</div>
-        <div class="row-detail">Open dockprox in the menu bar when you log in.</div>
+        <div class="row-detail">Open Dockprox in the menu bar when you log in.</div>
       </label>
       <input
         id="login"
@@ -134,7 +134,7 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
       <div class="grow">
         <div class="selectable">{{ configPath }}</div>
         <div class="row-detail">
-          dockprox reads this file at start and applies every save. To use another file, start the app with
+          Dockprox reads this file at start and applies every save. To use another file, start the app with
           <code>--config</code>.
         </div>
       </div>
@@ -158,7 +158,7 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
   </section>
   <div class="group-head">
     <h2>Chrome</h2>
-    <span class="caption">An isolated Chrome profile that uses dockprox.</span>
+    <span class="caption">An isolated Chrome profile that uses Dockprox.</span>
     <button type="button" class="link" @click="run(() => AppService.LaunchChrome())">Open Chrome</button>
   </div>
   <section class="group form-group">

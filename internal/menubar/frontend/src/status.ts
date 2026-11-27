@@ -62,18 +62,18 @@ export function statusRow(s: Status | null, time: (iso: string) => string = form
     case "running": {
       const parts = [s.listenAddr ? `Listening on ${s.listenAddr}` : "", s.appliedAt ? `Config applied ${time(s.appliedAt)}` : ""];
       return {
-        title: "dockprox is running",
+        title: "Dockprox is running",
         detail: parts.filter(Boolean).join(" · "),
         actions: ["stop"],
         drift: s.configError || undefined,
       };
     }
     case "starting":
-      return { title: "Starting dockprox…", detail: "", actions: ["stop"], disabled: "Starting" };
+      return { title: "Starting Dockprox…", detail: "", actions: ["stop"], disabled: "Starting" };
     case "stopped":
       return {
-        title: "dockprox is stopped",
-        detail: s.listenAddr ? `Traffic sent to ${s.listenAddr} fails until you start it.` : "Traffic sent to dockprox fails until you start it.",
+        title: "Dockprox is stopped",
+        detail: s.listenAddr ? `Traffic sent to ${s.listenAddr} fails until you start it.` : "Traffic sent to Dockprox fails until you start it.",
         actions: ["start"],
       };
     case "error":
@@ -85,7 +85,7 @@ export function statusRow(s: Status | null, time: (iso: string) => string = form
 
 // startError explains why Start failed and offers the fix first.
 function startError(raw: string, listen: string): Row {
-  const row: Row = { title: "dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["start", "showLog"] };
+  const row: Row = { title: "Dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["start", "showLog"] };
 
   const listener = raw.match(/listener "([^"]+)"/);
 

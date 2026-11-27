@@ -76,7 +76,7 @@ export function routeView(r: Route, s: CheckStatus | null): RouteView {
   const running = s?.state === "running";
   const v: RouteView = {
     title: "Direct",
-    detail: "No route matches; dockprox connects directly.",
+    detail: "No route matches; Dockprox connects directly.",
     port: r.target.defaultPort ? `Port ${r.target.port} (default)` : `Port ${r.target.port}`,
     test: { label: "Test connection", connect: false },
   };
@@ -109,7 +109,7 @@ export function routeView(r: Route, s: CheckStatus | null): RouteView {
   }
 
   if (!running) {
-    v.test = { label: "Test connection", connect: false, disabled: "Tests need dockprox running." };
+    v.test = { label: "Test connection", connect: false, disabled: "Tests need Dockprox running." };
   } else if (s?.configError) {
     v.note = "Answer from the running config. The file has changes that are not applied.";
   }
@@ -182,9 +182,9 @@ export function appDataMessage(raw: string): string {
 // secretMessage says which secret could not be read.
 export function secretMessage(raw: string): string {
   const ref = secretRef(raw);
-  if (!ref) return "dockprox couldn't read a secret.";
+  if (!ref) return "Dockprox couldn't read a secret.";
 
-  return `dockprox couldn't read ${ref}.${ref.startsWith("op:") ? " Is 1Password unlocked?" : ""}`;
+  return `Dockprox couldn't read ${ref}.${ref.startsWith("op:") ? " Is 1Password unlocked?" : ""}`;
 }
 
 export type ResultView = {
@@ -207,7 +207,7 @@ export function resultView(res: TestResult): ResultView {
     return {
       tone: "ok",
       message: `Connected to ${hp} ${via} in ${res.ms} ms.`,
-      hint: "If your tool still fails, it may not be using dockprox.",
+      hint: "If your tool still fails, it may not be using Dockprox.",
       steps: ["connectTools"],
     };
   }
@@ -219,7 +219,7 @@ export function resultView(res: TestResult): ResultView {
 
   switch (f.kind) {
     case "stopped":
-      return { tone: "neutral", message: "dockprox is stopped. Tests need it running.", steps: [] };
+      return { tone: "neutral", message: "Dockprox is stopped. Tests need it running.", steps: [] };
     case "cancelled":
       return { tone: "neutral", message: "Not tested: cancelled.", steps: ["testAgain"] };
     case "pathDown":

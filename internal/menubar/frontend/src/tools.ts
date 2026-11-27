@@ -27,7 +27,7 @@ export function toolTabs(listen: string): ToolTab[] {
     {
       id: "terminal",
       label: "Terminal",
-      why: "Most command line tools read these variables. Add them to ~/.zshrc so every new shell uses dockprox.",
+      why: "Most command line tools read these variables. Add them to ~/.zshrc so every new shell uses Dockprox.",
       snippet: `export HTTP_PROXY=${local}\nexport HTTPS_PROXY=${local}`,
     },
     {
@@ -47,7 +47,7 @@ export function toolTabs(listen: string): ToolTab[] {
     {
       id: "other",
       label: "Other tools",
-      why: "Tools with their own proxy setting take an HTTP proxy at this address. dockprox sends only the hosts of your routes through a connection; everything else goes direct.",
+      why: "Tools with their own proxy setting take an HTTP proxy at this address. Dockprox sends only the hosts of your routes through a connection; everything else goes direct.",
       snippet: local,
     },
   ];

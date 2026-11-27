@@ -114,7 +114,7 @@ async function run(a: Action): Promise<void> {
     <section v-if="empty" class="group padded empty-state">
       <div class="row-title">Everything goes direct right now</div>
       <p class="row-detail">
-        dockprox connects to every host directly. Add a route to send chosen hosts through a jumphost, VPN or proxy, and leave
+        Dockprox connects to every host directly. Add a route to send chosen hosts through a jumphost, VPN or proxy, and leave
         the rest alone.
       </p>
       <div class="actions">

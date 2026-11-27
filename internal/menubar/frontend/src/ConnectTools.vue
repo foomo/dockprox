@@ -23,7 +23,7 @@ async function copy(): Promise<void> {
   <div class="dialog" @keydown.esc="emit('close')">
     <div class="panel sheet tools" role="dialog" aria-modal="true" aria-labelledby="tools-title">
       <h2 id="tools-title">Connect your tools</h2>
-      <p v-if="!tab" class="muted">dockprox has no listen address yet. Start it first.</p>
+      <p v-if="!tab" class="muted">Dockprox has no listen address yet. Start it first.</p>
       <template v-else>
         <div class="tabs" role="tablist">
           <button

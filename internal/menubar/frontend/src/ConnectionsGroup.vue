@@ -29,7 +29,7 @@ const rows = computed(() => {
 <template>
   <div class="group-head">
     <h2>Connections</h2>
-    <span class="caption">{{ status.fromFile ? "From the config file; live state appears when dockprox runs." : "" }}</span>
+    <span class="caption">{{ status.fromFile ? "From the config file; live state appears when Dockprox runs." : "" }}</span>
     <button type="button" class="link" @click="emit('navigate', 'connections')">Open Connections</button>
   </div>
   <section class="group">

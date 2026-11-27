@@ -201,7 +201,7 @@ func (s *CheckService) Test(id, input string, connect bool) TestResult {
 
 	cfg := s.ctrl.RunningConfig()
 	if cfg == nil {
-		return s.done(TestResult{ID: id, Target: t, Failure: &Failure{Kind: FailStopped, Detail: "dockprox is stopped"}})
+		return s.done(TestResult{ID: id, Target: t, Failure: &Failure{Kind: FailStopped, Detail: "Dockprox is stopped"}})
 	}
 
 	d := s.ctrl.Router().Route(t.Host)

@@ -19,7 +19,7 @@ describe("routeView", () => {
   test("direct", () => {
     expect(routeView({ target: { host: "docker.io", port: 5000 } }, running("connected"))).toEqual({
       title: "Direct",
-      detail: "No route matches; dockprox connects directly.",
+      detail: "No route matches; Dockprox connects directly.",
       port: "Port 5000",
       test: { label: "Test connection", connect: false },
     });
@@ -63,7 +63,7 @@ describe("routeView", () => {
     const v = routeView({ ...viaBastion, fromFile: true }, { state: "stopped", autoconnect: true, upstreams: [] });
     expect(v.detail).toBe("SSH jumphost · matched by *.azurecr.io (rule 1) · from the config file");
     expect(v.pathState).toBeUndefined();
-    expect(v.test).toEqual({ label: "Test connection", connect: false, disabled: "Tests need dockprox running." });
+    expect(v.test).toEqual({ label: "Test connection", connect: false, disabled: "Tests need Dockprox running." });
   });
 
   test("unapplied changes qualify the answer", () => {
@@ -118,7 +118,7 @@ describe("resultView", () => {
     expect(resultView({ ...base, ok: true, ms: 120 })).toEqual({
       tone: "ok",
       message: "Connected to myregistry.azurecr.io:443 via bastion in 120 ms.",
-      hint: "If your tool still fails, it may not be using dockprox.",
+      hint: "If your tool still fails, it may not be using Dockprox.",
       steps: ["connectTools"],
     });
     expect(resultView({ ...base, upstream: "direct", ok: true, ms: 9 }).message).toBe(
@@ -144,7 +144,7 @@ describe("resultView", () => {
       "macOS keeps Dockprox from 1Password's data. Allow it in System Settings → Privacy & Security → Dockprox. If it is allowed, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
       ["openPrivacy", "testAgain"],
     ],
-    ["secret", { detail: "password: secret op://work/vpn/password: exit status 1" }, "dockprox couldn't read op://work/vpn/password. Is 1Password unlocked?", ["openConnections", "testAgain"]],
+    ["secret", { detail: "password: secret op://work/vpn/password: exit status 1" }, "Dockprox couldn't read op://work/vpn/password. Is 1Password unlocked?", ["openConnections", "testAgain"]],
     ["agentMissing", {}, "No SSH agent answered for bastion. Is 1Password running?", ["openConnections", "testAgain"]],
     ["vpnLogin", { hop: "corp-vpn" }, "corp-vpn login failed.", ["openConnections", "testAgain"]],
     ["vpnToolMissing", {}, "openconnect is not installed.", ["copyInstall", "testAgain"]],

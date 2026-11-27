@@ -124,7 +124,7 @@ func run(cfgPath string) error {
 		LaunchChrome: func(ctx context.Context) error {
 			st := ctrl.Snapshot()
 			if st.State != menubar.StateRunning {
-				return errors.New("start dockprox first")
+				return errors.New("start Dockprox first")
 			}
 
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
