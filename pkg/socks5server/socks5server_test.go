@@ -360,3 +360,35 @@ func TestSocks5Server_RoutesSwap(t *testing.T) {
 		t.Fatalf("dials: first=%d second=%d, want 1 and 1", first.count(), second.count())
 	}
 }
+
+// Serve returns only after its listener is closed: nothing accepts on the
+// address any more and it can be bound again right away.
+func TestSocks5Server_ServeReleasesAddress(t *testing.T) {
+	for range 5000 {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		srv, err := socks5server.NewServer(ctx, socks5server.Options{
+			Listen: "127.0.0.1:0", Dialer: upstream.NewDirect("d"), Logger: log.New(io.Discard),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		addr := srv.Addr()
+		done := make(chan error, 1)
+
+		go func() { done <- srv.Serve(ctx) }()
+
+		cancel()
+
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+
+		if c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr); err == nil {
+			_ = c.Close()
+
+			t.Fatalf("%s accepts after Serve returned", addr)
+		}
+	}
+}

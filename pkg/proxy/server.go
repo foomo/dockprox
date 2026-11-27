@@ -84,17 +84,31 @@ func (s *Server) Serve(ctx context.Context) error {
 		return errors.New("listener closed")
 	}
 
+	// The listener is closed, and the close has finished, before Serve
+	// returns, so the address can be bound again right away.
+	stop, closed := make(chan struct{}), make(chan struct{})
+
 	go func() {
-		<-ctx.Done()
+		defer close(closed)
+
+		select {
+		case <-ctx.Done():
+		case <-stop:
+		}
 
 		_ = s.Close()
+	}()
+
+	defer func() {
+		close(stop)
+		<-closed
 	}()
 
 	for {
 		c, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil //nolint:nilerr // graceful shutdown on ctx cancel
+				return nil
 			}
 
 			return errors.Wrap(err, "accept")

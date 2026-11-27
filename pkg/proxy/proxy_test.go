@@ -207,3 +207,45 @@ func TestProxy_RoutesSwap(t *testing.T) {
 		t.Fatalf("dials: first=%d second=%d, want 1 and 1", first.n.Load(), second.n.Load())
 	}
 }
+
+// Serve returns only after its listener is closed: nothing accepts on the
+// address any more and it can be bound again right away.
+func TestProxy_ServeReleasesAddress(t *testing.T) {
+	cfg := &config.Config{Listen: "127.0.0.1:0"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	routes, pool, err := supervisor.Build(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = pool.Close() })
+
+	for range 5000 {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		srv, err := proxy.NewServer(ctx, proxy.Options{Listen: "127.0.0.1:0", Router: routes, Logger: log.New(io.Discard)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		addr := srv.Addr()
+		done := make(chan error, 1)
+
+		go func() { done <- srv.Serve(ctx) }()
+
+		cancel()
+
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+
+		if c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr); err == nil {
+			_ = c.Close()
+
+			t.Fatalf("%s accepts after Serve returned", addr)
+		}
+	}
+}
