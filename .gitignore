@@ -61,7 +61,7 @@ docs/.vitepress/*
 ".osv-scanner.toml
 
 ## binary
-dockprox
+/dockprox
 
 ## OSV Scanner
 !.osv-scanner.toml
