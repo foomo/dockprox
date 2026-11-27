@@ -437,6 +437,7 @@ func TestConfigService_Status(t *testing.T) {
 	assert.Equal(t, "bad file", v.ConfigError)
 	require.NotNil(t, v.LastApply)
 	assert.Equal(t, "rules changed", v.LastApply.Summary)
+	assert.NotEmpty(t, v.AppliedAt)
 }
 
 const statusConfig = `version: 1
@@ -499,6 +500,7 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 	env := newSvc(t, statusConfig, menubar.StateRunning)
 	env.ctrl.snap = menubar.Status{
 		ListenAddr: "127.0.0.1:8888",
+		StartedAt:  time.Date(2026, 11, 27, 14, 2, 0, 0, time.UTC),
 		Upstreams: []menubar.UpstreamStatus{
 			{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnAwaitingApproval},
 			{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnDisconnected, Err: errors.New("login failed")},
@@ -513,6 +515,7 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 
 	assert.False(t, v.FromFile)
 	assert.Equal(t, "127.0.0.1:8888", v.ListenAddr)
+	assert.Equal(t, "2026-11-27T14:02:00Z", v.AppliedAt)
 	assert.Equal(t, []menubar.UpstreamView{
 		{Name: "bastion", Type: "ssh", State: "awaiting approval"},
 		{Name: "vpn", Type: "openconnect", State: "disconnected", Error: "login failed"},

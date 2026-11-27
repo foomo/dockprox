@@ -118,6 +118,8 @@ type Status struct {
 	// Chrome is the loaded config's chrome section, or nil when the
 	// controller is not running or the section is absent.
 	Chrome *config.Chrome
+	// StartedAt is when Start applied the config; zero unless running.
+	StartedAt time.Time
 	// LastApply is the last live config change; its At is zero until one
 	// ran since Start.
 	LastApply ApplyResult
@@ -249,6 +251,7 @@ type ProxyController struct {
 	dialerLife map[string]dialerCtx
 	lastErr    error
 	lastApply  ApplyResult
+	startedAt  time.Time
 	configErr  error
 	listeners  []func(Status)
 	// onApproval is set once, before Start; see OnApproval.
@@ -376,6 +379,12 @@ func (c *ProxyController) Start() error {
 	if res.Discarded {
 		return nil
 	}
+
+	c.mu.Lock()
+	if c.gen == g {
+		c.startedAt = res.At
+	}
+	c.mu.Unlock()
 
 	c.SetConfigError(nil)
 	c.logger.Info("start", "listen", c.Snapshot().ListenAddr, "upstreams", len(cfg.Upstreams),
@@ -931,6 +940,7 @@ func (c *ProxyController) clearRunLocked(state State, err error) releaseSet {
 	c.cancel = nil
 	c.dialerLife = nil
 	c.lastApply = ApplyResult{}
+	c.startedAt = time.Time{}
 	c.mu.Unlock()
 
 	rs.dialers = c.pool.Clear()
@@ -1046,6 +1056,7 @@ func (c *ProxyController) statusLocked() Status {
 		Autoconnect: c.Autoconnect(),
 		LastError:   c.lastErr,
 		Tunnels:     c.tunnelStatusLocked(),
+		StartedAt:   c.startedAt,
 		LastApply:   c.lastApply,
 		ConfigError: c.configErr,
 	}

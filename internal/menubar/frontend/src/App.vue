@@ -1,246 +1,123 @@
 <script setup lang="ts">
-// App is the config window: it loads the config file as a draft, edits it
-// in pages generated from the schema, and saves it through the
-// ConfigService. The watcher applies a saved file; config:changed reports
-// the result.
+// App is the window shell: a sidebar with the status card and the
+// sections, and the section's page. Every page but Overview edits the one
+// config draft, saved from the bar on top.
 import { Events } from "@wailsio/runtime";
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
-import type { Applied, CostItem, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
+import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ListPage from "./ListPage.vue";
-import LogPage from "./LogPage.vue";
-import SchemaForm from "./SchemaForm.vue";
+import OverviewPage from "./OverviewPage.vue";
+import SettingsPage from "./SettingsPage.vue";
+import Sidebar from "./Sidebar.vue";
 import UpstreamsPage from "./UpstreamsPage.vue";
-import type { Config, FieldError } from "./draft";
-import { type Schema, def } from "./schema";
+import type { Schema } from "./schema";
+import { type Section, sections } from "./status";
+import { useDraft } from "./useDraft";
 
-const pages = ["Main", "Upstreams", "Rules", "Listeners", "Chrome", "Log"] as const;
-type Page = (typeof pages)[number];
-
-const page = ref<Page>("Main");
+const section = ref<Section>("overview");
 const root = ref<Schema | null>(null);
-const cfg = ref<Config>({});
-const hash = ref("");
-const renames = reactive<Record<string, string>>({});
-const fileNames = ref<string[]>([]);
-const baseline = ref("");
-const errors = ref<FieldError[]>([]);
-const loadError = ref("");
-const banner = ref("");
+const schemaError = ref("");
 const status = ref<StatusView | null>(null);
-const result = ref<Applied | null>(null);
-const saveError = ref("");
-// ownHash is the hash of the file the window's last save wrote; a
-// config:changed with it is the window's own change.
-const ownHash = ref("");
-const waiting = ref(false);
-const confirm = ref<{ summary: string; cost: CostItem[]; stopped: boolean } | null>(null);
+const d = useDraft();
 
-const dirty = computed(() => JSON.stringify(cfg.value) !== baseline.value || Object.keys(renames).length > 0);
-const names = computed(() => Object.keys(cfg.value.upstreams ?? {}));
-
-async function load(): Promise<void> {
-  try {
-    const d = await ConfigService.Load();
-    cfg.value = (d.config as Config) ?? {};
-    hash.value = d.hash;
-    for (const k of Object.keys(renames)) delete renames[k];
-    fileNames.value = Object.keys(cfg.value.upstreams ?? {});
-    baseline.value = JSON.stringify(cfg.value);
-    loadError.value = "";
-    void validate();
-  } catch (e) {
-    loadError.value = String(e);
-  }
+async function navigate(s: Section, anchor?: string): Promise<void> {
+  section.value = s;
+  if (!anchor) return;
+  await nextTick();
+  const el = document.getElementById(anchor);
+  el?.scrollIntoView({ block: "center" });
+  if (el instanceof HTMLInputElement) el.focus();
 }
 
-function draft() {
-  return { config: cfg.value, hash: hash.value, renames: { ...renames } };
-}
-
-async function validate(): Promise<void> {
-  try {
-    errors.value = (await ConfigService.Validate(draft())) ?? [];
-  } catch (e) {
-    errors.value = [{ path: "", message: String(e) }];
-  }
-}
-
-let timer: ReturnType<typeof setTimeout> | undefined;
-watch(
-  cfg,
-  () => {
-    clearTimeout(timer);
-    timer = setTimeout(validate, 300);
-  },
-  { deep: true },
-);
-
-function reloadExternal(): void {
-  if (dirty.value) {
-    banner.value = "The config file changed on disk; unsaved edits were discarded.";
-  }
-  void load();
-}
-
-async function preview(): Promise<void> {
-  saveError.value = "";
-  try {
-    const p = await ConfigService.Preview(draft());
-    confirm.value = { summary: p.summary, cost: p.cost ?? [], stopped: p.stopped };
-  } catch (e) {
-    saveError.value = String(e);
-  }
-}
-
-async function save(ack: string[]): Promise<void> {
-  confirm.value = null;
-  saveError.value = "";
-  try {
-    const res = await ConfigService.Save(draft(), ack);
-    if (res.errors?.length) {
-      errors.value = res.errors;
-      saveError.value = "Fix the errors before saving.";
-    } else if (res.changedOnDisk) {
-      reloadExternal();
-    } else if (res.confirm?.length) {
-      confirm.value = { summary: "More sessions would be cut than shown before.", cost: res.confirm, stopped: false };
-    } else if (res.hash) {
-      const changed = res.hash !== hash.value;
-      hash.value = res.hash;
-      for (const k of Object.keys(renames)) delete renames[k];
-      fileNames.value = names.value;
-      baseline.value = JSON.stringify(cfg.value);
-      result.value = null;
-      if (changed) {
-        ownHash.value = res.hash;
-        waiting.value = true;
-      } else {
-        banner.value = "Nothing to save.";
-      }
-    }
-  } catch (e) {
-    saveError.value = String(e);
-  }
-}
-
-// onLevel is the log page's level switch: it writes only logLevel and
-// keeps other unsaved edits.
-async function onLevel(level: string): Promise<void> {
-  try {
-    const res = await ConfigService.SetLogLevel(level, hash.value);
-    if (res.changedOnDisk) {
-      reloadExternal();
-    } else if (res.errors?.length) {
-      errors.value = res.errors;
-      saveError.value = "The config file has errors; fix them first.";
-    } else if (res.hash) {
-      hash.value = res.hash;
-      ownHash.value = res.hash;
-      const base = JSON.parse(baseline.value || "{}");
-      base.logLevel = level;
-      baseline.value = JSON.stringify(base);
-      cfg.value.logLevel = level;
-    }
-  } catch (e) {
-    saveError.value = String(e);
-  }
-}
-
-const offs: (() => void)[] = [];
+let off: (() => void) | undefined;
 
 onMounted(async () => {
-  offs.push(
-    Events.On("config:changed", (ev) => {
-      const a = ev.data as Applied;
-      if (a.hash === ownHash.value) {
-        result.value = a;
-        waiting.value = false;
-      } else {
-        reloadExternal();
-      }
-    }),
-    Events.On("status", (ev) => {
-      status.value = ev.data as StatusView;
-    }),
-  );
+  off = Events.On("status", (ev) => {
+    status.value = ev.data as StatusView;
+  });
+
+  try {
+    status.value = await ConfigService.Status();
+  } catch {
+    // The next status event fills it in.
+  }
 
   try {
     root.value = (await ConfigService.Schema()) as Schema;
   } catch (e) {
-    loadError.value = String(e);
+    schemaError.value = String(e);
   }
-  await load();
 });
 
-onUnmounted(() => offs.forEach((off) => off()));
-
-const mainSchema = computed(() => (root.value ? def(root.value, "Config") : {}));
+onUnmounted(() => off?.());
 </script>
 
 <template>
   <div class="app">
-    <nav>
-      <button v-for="p in pages" :key="p" type="button" :class="{ active: page === p }" @click="page = p">{{ p }}</button>
-      <span class="spacer" />
-      <span v-if="status" class="state">{{ status.state }}</span>
-      <button type="button" :disabled="!dirty" @click="load">Revert</button>
-      <button type="button" class="primary" :disabled="!dirty || waiting" @click="preview">Save…</button>
-    </nav>
+    <Sidebar :status="status" :section="section" @select="navigate" />
 
-    <div v-if="status?.configError" class="banner error">Config not applied: {{ status.configError }}</div>
-    <div v-if="banner" class="banner" @click="banner = ''">{{ banner }}</div>
-    <div v-if="loadError" class="banner error">{{ loadError }}</div>
-    <div v-if="saveError" class="banner error">{{ saveError }}</div>
-    <div v-if="waiting" class="banner">Saved; applying…</div>
-    <div v-if="result" class="banner" :class="{ error: result.error || result.items?.some((i) => i.error) }" @click="result = null">
-      <div>Applied: {{ result.summary || "no change" }}<template v-if="result.discarded"> (discarded)</template></div>
-      <div v-if="result.error">{{ result.error }}</div>
-      <div v-for="it in result.items ?? []" :key="it.kind + it.name">{{ it.kind }} {{ it.name }} {{ it.action }}: {{ it.error }}</div>
-      <div v-for="c in result.cut ?? []" :key="c.upstream">Cut {{ c.upstream }} ({{ c.reason }})</div>
+    <div class="content">
+      <div v-if="section !== 'overview' || d.dirty.value" class="toolbar">
+        <span v-if="d.dirty.value" class="muted">Unsaved changes</span>
+        <span class="spacer" />
+        <button type="button" :disabled="!d.dirty.value" @click="d.load">Revert</button>
+        <button type="button" class="primary" :disabled="!d.dirty.value || d.waiting.value" @click="d.preview">Save…</button>
+      </div>
+
+      <div class="banners">
+        <div v-if="d.banner.value" class="banner" @click="d.banner.value = ''">{{ d.banner.value }}</div>
+        <div v-if="d.loadError.value" class="banner error">{{ d.loadError.value }}</div>
+        <div v-if="schemaError" class="banner error">{{ schemaError }}</div>
+        <div v-if="d.saveError.value" class="banner error">{{ d.saveError.value }}</div>
+        <div v-if="d.waiting.value" class="banner">Saved; applying…</div>
+        <div
+          v-if="d.result.value"
+          class="banner"
+          :class="{ error: d.result.value.error || d.result.value.items?.some((i) => i.error) }"
+          @click="d.result.value = null"
+        >
+          <div>Applied: {{ d.result.value.summary || "no change" }}<template v-if="d.result.value.discarded"> (discarded)</template></div>
+          <div v-if="d.result.value.error">{{ d.result.value.error }}</div>
+          <div v-for="it in d.result.value.items ?? []" :key="it.kind + it.name">{{ it.kind }} {{ it.name }} {{ it.action }}: {{ it.error }}</div>
+          <div v-for="c in d.result.value.cut ?? []" :key="c.upstream">Cut {{ c.upstream }} ({{ c.reason }})</div>
+        </div>
+        <p v-for="e in d.errors.value.filter((x) => x.path === '')" :key="e.message" class="banner error">{{ e.message }}</p>
+      </div>
+
+      <main>
+        <h1>{{ sections.find((s) => s.id === section)?.label }}</h1>
+        <OverviewPage v-if="section === 'overview'" :status="status" @navigate="navigate" />
+        <template v-else-if="root">
+          <ListPage v-if="section === 'routes'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" field="rules" item="Rule" />
+          <UpstreamsPage
+            v-else-if="section === 'connections'"
+            :root="root"
+            :cfg="d.cfg.value"
+            :errors="d.errors.value"
+            :renames="d.renames"
+            :file-names="d.fileNames.value"
+          />
+          <ListPage v-else-if="section === 'ports'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" field="listeners" item="Listener" />
+          <SettingsPage v-else :root="root" :cfg="d.cfg.value" :errors="d.errors.value" :names="d.names.value" @level="d.setLevel" />
+        </template>
+      </main>
     </div>
-    <p v-for="e in errors.filter((x) => x.path === '')" :key="e.message" class="banner error">{{ e.message }}</p>
 
-    <main v-if="root">
-      <SchemaForm
-        v-if="page === 'Main'"
-        :root="root"
-        :schema="mainSchema"
-        :cfg="cfg"
-        :path="[]"
-        :errors="errors"
-        :upstream-names="names"
-        :omit="['version', 'upstreams', 'rules', 'listeners', 'chrome']"
-      />
-      <UpstreamsPage v-else-if="page === 'Upstreams'" :root="root" :cfg="cfg" :errors="errors" :renames="renames" :file-names="fileNames" />
-      <ListPage v-else-if="page === 'Rules'" :root="root" :cfg="cfg" :errors="errors" field="rules" item="Rule" />
-      <ListPage v-else-if="page === 'Listeners'" :root="root" :cfg="cfg" :errors="errors" field="listeners" item="Listener" />
-      <SchemaForm
-        v-else-if="page === 'Chrome'"
-        :root="root"
-        :schema="def(root, 'Chrome')"
-        :cfg="cfg"
-        :path="['chrome']"
-        :errors="errors"
-        :upstream-names="names"
-      />
-      <LogPage v-else :level="cfg.logLevel ?? ''" @level="onLevel" />
-    </main>
-
-    <div v-if="confirm" class="dialog">
-      <div class="panel">
-        <h2>Save changes</h2>
-        <p v-if="confirm.stopped">The proxy is not running; the file is saved and applies on Start.</p>
-        <p v-else>{{ confirm.summary || "No change to the running proxy." }}</p>
-        <template v-if="confirm.cost.length">
+    <div v-if="d.confirm.value" class="dialog">
+      <div class="panel" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+        <h2 id="confirm-title">Save changes</h2>
+        <p v-if="d.confirm.value.stopped">The proxy is not running; the file is saved and applies on Start.</p>
+        <p v-else>{{ d.confirm.value.summary || "No change to the running proxy." }}</p>
+        <template v-if="d.confirm.value.cost.length">
           <p>These sessions will be cut:</p>
           <ul>
-            <li v-for="c in confirm.cost" :key="c.upstream">{{ c.upstream }} ({{ c.state }}, {{ c.reason }})</li>
+            <li v-for="c in d.confirm.value.cost" :key="c.upstream">{{ c.upstream }} ({{ c.state }}, {{ c.reason }})</li>
           </ul>
         </template>
-        <div class="row">
-          <button type="button" @click="confirm = null">Cancel</button>
-          <button type="button" class="primary" @click="save(confirm.cost.map((c) => c.upstream))">Save</button>
+        <div class="row end">
+          <button type="button" @click="d.confirm.value = null">Cancel</button>
+          <button type="button" class="primary" @click="d.save(d.confirm.value.cost.map((c) => c.upstream))">Save</button>
         </div>
       </div>
     </div>

@@ -308,6 +308,12 @@ export class StatusView {
     "lastApply"?: Applied | null;
 
     /**
+     * AppliedAt is when the running config was applied, by Start or a
+     * later live change, as RFC 3339; empty unless running.
+     */
+    "appliedAt"?: string;
+
+    /**
      * ListenAddr is the proxy's bound address while running, else the
      * file's listen address.
      */
@@ -353,21 +359,21 @@ export class StatusView {
      */
     static createFrom($$source: any = {}): StatusView {
         const $$createField3_0 = $$createType8;
-        const $$createField8_0 = $$createType10;
-        const $$createField9_0 = $$createType12;
-        const $$createField10_0 = $$createType14;
+        const $$createField9_0 = $$createType10;
+        const $$createField10_0 = $$createType12;
+        const $$createField11_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("lastApply" in $$parsedSource) {
             $$parsedSource["lastApply"] = $$createField3_0($$parsedSource["lastApply"]);
         }
         if ("upstreams" in $$parsedSource) {
-            $$parsedSource["upstreams"] = $$createField8_0($$parsedSource["upstreams"]);
+            $$parsedSource["upstreams"] = $$createField9_0($$parsedSource["upstreams"]);
         }
         if ("forwards" in $$parsedSource) {
-            $$parsedSource["forwards"] = $$createField9_0($$parsedSource["forwards"]);
+            $$parsedSource["forwards"] = $$createField10_0($$parsedSource["forwards"]);
         }
         if ("tunnels" in $$parsedSource) {
-            $$parsedSource["tunnels"] = $$createField10_0($$parsedSource["tunnels"]);
+            $$parsedSource["tunnels"] = $$createField11_0($$parsedSource["tunnels"]);
         }
         return new StatusView($$parsedSource as Partial<StatusView>);
     }

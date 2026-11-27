@@ -206,6 +206,10 @@ func TestController_StartFromStoppedReachesRunning(t *testing.T) {
 	snap := ctrl.Snapshot()
 	assert.NotEmpty(t, snap.ListenAddr)
 	assert.Equal(t, cfg, snap.ConfigPath)
+	assert.False(t, snap.StartedAt.IsZero())
+
+	require.NoError(t, ctrl.Stop())
+	assert.True(t, ctrl.Snapshot().StartedAt.IsZero())
 }
 
 func TestController_DoubleStartIsNoop(t *testing.T) {

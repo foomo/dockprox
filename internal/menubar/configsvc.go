@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/config/yamledit"
@@ -97,6 +98,9 @@ type StatusView struct {
 	LastError   string   `json:"lastError,omitempty"`
 	ConfigError string   `json:"configError,omitempty"`
 	LastApply   *Applied `json:"lastApply,omitempty"`
+	// AppliedAt is when the running config was applied, by Start or a
+	// later live change, as RFC 3339; empty unless running.
+	AppliedAt string `json:"appliedAt,omitempty"`
 	// ListenAddr is the proxy's bound address while running, else the
 	// file's listen address.
 	ListenAddr  string `json:"listenAddr,omitempty"`
@@ -430,6 +434,9 @@ func (s *ConfigService) statusView(st Status) StatusView {
 	if !st.LastApply.At.IsZero() {
 		a := applied(st.LastApply)
 		v.LastApply = &a
+		v.AppliedAt = st.LastApply.At.Format(time.RFC3339)
+	} else if !st.StartedAt.IsZero() {
+		v.AppliedAt = st.StartedAt.Format(time.RFC3339)
 	}
 
 	if st.State != StateRunning {
