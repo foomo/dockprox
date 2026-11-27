@@ -171,8 +171,8 @@ func (t *Tray) setIcon(icon []byte) {
 }
 
 // rebuildMenu builds the small menu: the version and status lines, the
-// connections to open and close, Check a host and the window. Everything
-// else lives in the window.
+// connections to open and close, Check a host, the window and Restart.
+// Everything else lives in the window.
 func (t *Tray) rebuildMenu() {
 	snap := t.ctrl.Snapshot()
 	menu := t.app.NewMenu()
@@ -213,6 +213,11 @@ func (t *Tray) rebuildMenu() {
 	})
 
 	menu.AddSeparator()
+
+	// Rebuilds everything from the file, without opening the window.
+	menu.Add("Restart").OnClick(func(_ *application.Context) {
+		t.runBusy("restart", t.ctrl.Restart)
+	}).SetEnabled(snap.State == StateRunning)
 
 	menu.Add("Quit Dockprox").OnClick(func(_ *application.Context) {
 		t.app.Quit()

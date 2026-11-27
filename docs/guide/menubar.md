@@ -76,6 +76,7 @@ The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.do
 | *(connection rows)* | While running: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh): connected`. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected or connecting one to disconnect it — see [Upstream connection](#upstream-connection). |
 | **Check a host…** | Opens the window on Overview with the Check a host field focused. |
 | **Open Dockprox…** | Opens the window. |
+| **Restart** | Stops and starts the proxy, rebuilding every connection and listener from the config file. Only while running. |
 | **Quit Dockprox** | Stops the proxy and exits the app. |
 
 ```
@@ -89,6 +90,7 @@ The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.do
 │ Check a host…                        │
 │ Open Dockprox…                       │
 ├──────────────────────────────────────┤
+│ Restart                              │
 │ Quit Dockprox                        │
 └──────────────────────────────────────┘
 ```
@@ -136,8 +138,8 @@ last good config, Overview shows "Changes in the file are not applied" with the 
 `changes not applied`, until a valid save. The same happens when part of a change failed, such as a listener whose
 address is taken.
 
-While the proxy is stopped, saves are not applied; **Start** reads the file. To rebuild everything from scratch, Stop
-and Start.
+While the proxy is stopped, saves are not applied; **Start** reads the file. To rebuild everything from scratch, use
+**Restart** in the menu, or Stop and Start.
 
 ## Upstream connection
 
