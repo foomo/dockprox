@@ -36,13 +36,9 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 		return nil, err
 	}
 
-	port, err := strconv.Atoi(portStr)
+	port, err := strconv.ParseUint(portStr, 10, 16)
 	if err != nil {
 		return nil, errors.Wrap(err, "port")
-	}
-
-	if port < 0 || port > 0xFFFF {
-		return nil, errors.New("port out of range")
 	}
 
 	username, password, err := resolveAuth(ctx, d.cfg.Auth)
@@ -140,10 +136,7 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 		}
 	}
 
-	pb := make([]byte, 2)
-	binary.BigEndian.PutUint16(pb, uint16(port))
-
-	req = append(req, pb...)
+	req = binary.BigEndian.AppendUint16(req, uint16(port))
 	if _, err := c.Write(req); err != nil {
 		return nil, err
 	}
