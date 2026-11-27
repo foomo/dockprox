@@ -71,7 +71,7 @@ The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.do
 
 | Item | Effect |
 |------|--------|
-| **Version** | `Dockprox v1.x.y`, greyed out. |
+| **Version** | `🏄‍♂️ v1.x.y`. Opens the [releases page](https://github.com/foomo/dockprox/releases). |
 | **Status** | `Status: Running · 127.0.0.1:8888`, `Status: Stopped`, `Status: Starting…` or `Status: ⚠︎ Couldn't start`; `· ⚠︎ changes not applied` while the running config differs from the file. Greyed out; the window has the details. |
 | *(connection rows)* | While running: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh): connected`. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected or connecting one to disconnect it — see [Upstream connection](#upstream-connection). |
 | **Check a host…** | Opens the window on Overview with the Check a host field focused. |
@@ -81,7 +81,7 @@ The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.do
 
 ```
 ┌──────────────────────────────────────┐
-│ Dockprox v1.x.y                      │
+│ 🏄‍♂️ v1.x.y                            │
 │ Status: Running · 127.0.0.1:8888     │
 ├──────────────────────────────────────┤
 │ ◉ bastion (ssh): connected           │

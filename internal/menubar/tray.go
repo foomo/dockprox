@@ -177,7 +177,11 @@ func (t *Tray) rebuildMenu() {
 	snap := t.ctrl.Snapshot()
 	menu := t.app.NewMenu()
 
-	menu.Add("Dockprox " + version).SetEnabled(false)
+	menu.Add("🏄‍♂️ " + version).OnClick(func(_ *application.Context) {
+		if err := openReleases(); err != nil {
+			t.logger.Warn("open releases", "err", err)
+		}
+	})
 	menu.Add(menuStatus(snap)).SetEnabled(false)
 
 	// Connections: ssh and openconnect, click to connect or disconnect
