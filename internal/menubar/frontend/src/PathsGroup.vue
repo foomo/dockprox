@@ -1,33 +1,16 @@
 <script setup lang="ts">
 // PathsGroup is "Where traffic goes": one read-only row per path, Direct
 // last. Routes are edited on the Routes page.
-import { Events } from "@wailsio/runtime";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { CheckService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { computed } from "vue";
 import type { PathView, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import { pathRows } from "./connections";
 import type { Section } from "./status";
 
-const props = defineProps<{ status: StatusView }>();
+const props = defineProps<{ status: StatusView; paths: PathView[] }>();
 const emit = defineEmits<{ navigate: [section: Section] }>();
 
-const paths = ref<PathView[]>([]);
 const failed = computed(() => new Set(props.status.upstreams.filter((u) => u.failure).map((u) => u.name)));
-const rows = computed(() => pathRows(paths.value, failed.value));
-
-async function load(): Promise<void> {
-  paths.value = (await CheckService.Paths()) ?? [];
-}
-
-let off: (() => void) | undefined;
-
-watch(() => [props.status.state, props.status.appliedAt], () => void load());
-onMounted(() => {
-  void load();
-  // While stopped, a saved file changes the answer too.
-  off = Events.On("config:changed", () => void load());
-});
-onUnmounted(() => off?.());
+const rows = computed(() => pathRows(props.paths, failed.value));
 </script>
 
 <template>

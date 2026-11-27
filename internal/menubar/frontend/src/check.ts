@@ -134,7 +134,8 @@ export type NextStep =
   | "checkName"
   | "checkPort"
   | "testAgain"
-  | "showLog";
+  | "showLog"
+  | "connectTools";
 
 export const nextStepLabels: Record<NextStep, string> = {
   connectAndTest: "Connect and test",
@@ -146,6 +147,7 @@ export const nextStepLabels: Record<NextStep, string> = {
   checkPort: "Check the port",
   testAgain: "Test again",
   showLog: "Show log",
+  connectTools: "Connect your tools",
 };
 
 export const installCommand = "brew install openconnect ocproxy";
@@ -171,7 +173,7 @@ export function resultView(res: TestResult): ResultView {
       tone: "ok",
       message: `Connected to ${hp} ${via} in ${res.ms} ms.`,
       hint: "If your tool still fails, it may not be using dockprox.",
-      steps: [],
+      steps: ["connectTools"],
     };
   }
 

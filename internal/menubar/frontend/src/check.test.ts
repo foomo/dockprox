@@ -119,7 +119,7 @@ describe("resultView", () => {
       tone: "ok",
       message: "Connected to myregistry.azurecr.io:443 via bastion in 120 ms.",
       hint: "If your tool still fails, it may not be using dockprox.",
-      steps: [],
+      steps: ["connectTools"],
     });
     expect(resultView({ ...base, upstream: "direct", ok: true, ms: 9 }).message).toBe(
       "Connected to myregistry.azurecr.io:443 directly in 9 ms.",

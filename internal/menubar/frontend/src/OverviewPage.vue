@@ -2,12 +2,14 @@
 // OverviewPage shows, in order: the status row (the proxy's state, the fix
 // for a failed start, changes in the file that are not applied), Check a
 // host, Connections, and Where traffic goes.
-import { computed, ref } from "vue";
-import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
+import { Events } from "@wailsio/runtime";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import type { PathView, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import CheckHost from "./CheckHost.vue";
+import ConnectTools from "./ConnectTools.vue";
 import ConnectionsGroup from "./ConnectionsGroup.vue";
 import PathsGroup from "./PathsGroup.vue";
-import { ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { CheckService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import { type Action, type Section, actionLabel, statusRow } from "./status";
 
 const props = defineProps<{ status: StatusView | null }>();
@@ -15,6 +17,27 @@ const props = defineProps<{ status: StatusView | null }>();
 const emit = defineEmits<{ navigate: [section: Section, anchor?: string] }>();
 
 const row = computed(() => statusRow(props.status));
+// paths are the routes by path; none means everything goes direct. null
+// until loaded.
+const paths = ref<PathView[] | null>(null);
+// empty is the first-run state: no routes, so a check always says Direct.
+// A failed start replaces it.
+const empty = computed(() => paths.value?.length === 0 && props.status?.state !== "error");
+const tools = ref(false);
+
+async function loadPaths(): Promise<void> {
+  paths.value = (await CheckService.Paths()) ?? [];
+}
+
+let off: (() => void) | undefined;
+
+watch(() => [props.status?.state, props.status?.appliedAt], () => void loadPaths());
+onMounted(() => {
+  void loadPaths();
+  // While stopped, a saved file changes the paths too.
+  off = Events.On("config:changed", () => void loadPaths());
+});
+onUnmounted(() => off?.());
 const busy = ref(false);
 // failed is an error a call returned; the status row covers most.
 const failed = ref("");
@@ -69,9 +92,25 @@ async function run(a: Action): Promise<void> {
     </div>
   </section>
 
-  <template v-if="status">
-    <CheckHost :status="status" @navigate="(s, a) => emit('navigate', s, a)" />
-    <ConnectionsGroup v-if="status.upstreams.length || status.forwards.length" :status="status" @navigate="emit('navigate', $event)" />
-    <PathsGroup :status="status" @navigate="emit('navigate', $event)" />
+  <template v-if="status && paths">
+    <section v-if="empty" class="group padded empty-state">
+      <div class="row-title">Everything goes direct right now</div>
+      <p class="row-detail">
+        dockprox connects to every host directly. Add a route to send chosen hosts through a jumphost, VPN or proxy, and leave
+        the rest alone.
+      </p>
+      <div class="actions">
+        <button type="button" class="primary" @click="emit('navigate', 'routes')">Add a route</button>
+        <button type="button" @click="tools = true">Connect your tools</button>
+        <button type="button" class="link" @click="emit('navigate', 'settings', 'config-file')">I already have a config file</button>
+      </div>
+    </section>
+    <template v-else>
+      <CheckHost :status="status" @navigate="(s, a) => emit('navigate', s, a)" @tools="tools = true" />
+      <ConnectionsGroup v-if="status.upstreams.length || status.forwards.length" :status="status" @navigate="emit('navigate', $event)" />
+      <PathsGroup :status="status" :paths="paths" @navigate="emit('navigate', $event)" />
+    </template>
   </template>
+
+  <ConnectTools v-if="tools" :listen="status?.listenAddr ?? ''" @close="tools = false" />
 </template>

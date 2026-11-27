@@ -35,13 +35,17 @@ func run(cfgPath string) error {
 	// from Finder, PATH lacks the Homebrew prefixes where op lives.
 	secret.SetDefault(secret.New(secret.WithCmd(), secret.WithSearchDirs("/opt/homebrew/bin", "/usr/local/bin")))
 
+	// firstRun is set when the app just wrote the default config: the
+	// window opens on Overview, where the empty state starts the setup.
+	firstRun := false
+
 	if cfgPath == "" {
-		resolved, err := menubar.Resolve()
+		resolved, created, err := menubar.Resolve()
 		if err != nil {
 			return err
 		}
 
-		cfgPath = resolved
+		cfgPath, firstRun = resolved, created
 	}
 
 	// Log setup must not depend on config validity: a bad config file is a
@@ -113,6 +117,10 @@ func run(cfgPath string) error {
 	// unresponsive for as long as that takes. The tray renders the
 	// resulting state via its controller subscription.
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if firstRun {
+			win.Show()
+		}
+
 		go func() {
 			if err := ctrl.Start(); err != nil {
 				logger.Warn("auto-start failed", "err", err)

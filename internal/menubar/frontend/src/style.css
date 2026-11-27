@@ -60,7 +60,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 20px 0 6px 4px; }
 .banner.error { color: inherit; background: var(--error-bg); }
 
 /* Grouped inset sections */
-.group { background: var(--group); border-radius: 10px; margin-bottom: 16px; }
+.group { background: var(--group); border-radius: 10px; margin-bottom: 16px; box-sizing: border-box; }
 .group.padded { padding: 12px 14px; }
 .group-row { display: flex; gap: 12px; align-items: center; padding: 10px 14px; }
 .group-row + .group-row { border-top: 1px solid var(--sep); }
@@ -114,3 +114,12 @@ button.group-row.recent:hover { background: var(--hover); }
 .sheet { max-width: 520px; }
 code { font: 12px ui-monospace, Menlo, monospace; }
 main > .dialog { max-width: none; }
+
+/* Empty state and Connect your tools */
+.empty-state .row-title { font-size: 15px; }
+.empty-state p { margin: 6px 0 14px; }
+.empty-state .actions { align-items: center; }
+.tools { width: 560px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs button[aria-selected="true"] { background: var(--selected); font-weight: 600; }
+.snippet { font: 12px ui-monospace, Menlo, monospace; background: var(--bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }

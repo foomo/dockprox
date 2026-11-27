@@ -100,7 +100,15 @@ onUnmounted(() => off?.());
             :file-names="d.fileNames.value"
           />
           <ListPage v-else-if="section === 'ports'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" field="listeners" item="Listener" />
-          <SettingsPage v-else :root="root" :cfg="d.cfg.value" :errors="d.errors.value" :names="d.names.value" @level="d.setLevel" />
+          <SettingsPage
+            v-else
+            :root="root"
+            :cfg="d.cfg.value"
+            :errors="d.errors.value"
+            :names="d.names.value"
+            :config-path="status?.configPath ?? ''"
+            @level="d.setLevel"
+          />
         </template>
       </main>
     </div>

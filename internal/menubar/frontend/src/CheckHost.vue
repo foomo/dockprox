@@ -16,7 +16,7 @@ import type { Section } from "./status";
 import type { Draft } from "./useDraft";
 
 const props = defineProps<{ status: StatusView | null }>();
-const emit = defineEmits<{ navigate: [section: Section, anchor?: string] }>();
+const emit = defineEmits<{ navigate: [section: Section, anchor?: string]; tools: [] }>();
 const d = inject<Draft>("draft");
 
 const input = ref("");
@@ -130,6 +130,8 @@ async function step(s: NextStep): Promise<void> {
       return focusField();
     case "showLog":
       return emit("navigate", "settings", "log");
+    case "connectTools":
+      return emit("tools");
   }
 }
 

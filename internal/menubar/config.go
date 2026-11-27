@@ -70,13 +70,16 @@ func Bootstrap() (string, error) {
 	return path, nil
 }
 
-// Resolve returns an existing config path or bootstraps a default.
-func Resolve() (string, error) {
+// Resolve returns an existing config path or bootstraps a default;
+// created reports the latter, a first run.
+func Resolve() (path string, created bool, err error) { //nolint:nonamedreturns // names the bool
 	if p, ok := Lookup(); ok {
-		return p, nil
+		return p, false, nil
 	}
 
-	return Bootstrap()
+	path, err = Bootstrap()
+
+	return path, err == nil, err
 }
 
 func homeDir() string {
