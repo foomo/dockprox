@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/sshclient"
-	"github.com/pkg/errors"
 )
 
 // SSHDialer opens targets as channels on an SSH connection to a bastion,
@@ -94,7 +93,7 @@ func (d *SSHDialer) Up(ctx context.Context) error {
 		Up(ctx context.Context) error
 	}); ok {
 		if err := u.Up(ctx); err != nil {
-			return errors.Wrapf(err, "via %s", d.via.Name())
+			return &ViaError{Name: d.via.Name(), Err: err}
 		}
 	} else if err := d.connectVia(ctx); err != nil {
 		return err
@@ -132,7 +131,9 @@ func (d *SSHDialer) connectVia(ctx context.Context) error {
 	if c, ok := d.via.(interface {
 		Connect(ctx context.Context) error
 	}); ok {
-		return errors.Wrapf(c.Connect(ctx), "via %s", d.via.Name())
+		if err := c.Connect(ctx); err != nil {
+			return &ViaError{Name: d.via.Name(), Err: err}
+		}
 	}
 
 	return nil
