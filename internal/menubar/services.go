@@ -16,10 +16,11 @@ func init() {
 
 // Services returns the services the window binds to. The Wails bindings
 // generator finds them through the application.NewService calls.
-func Services(cfg *ConfigService, log *LogService) []application.Service {
+func Services(cfg *ConfigService, log *LogService, ctl *ControlService) []application.Service {
 	return []application.Service{
 		application.NewService(cfg),
 		application.NewService(log),
+		application.NewService(ctl),
 	}
 }
 
