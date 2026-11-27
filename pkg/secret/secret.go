@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -42,6 +44,7 @@ type Resolver struct {
 
 	mu    sync.Mutex
 	cache map[string]string
+	group singleflight.Group
 }
 
 // Option configures a Resolver.
@@ -118,17 +121,26 @@ func (r *Resolver) Resolve(ctx context.Context, s string) (string, error) {
 		return v, nil
 	}
 
-	v, err = r.run(ctx, args)
+	// Concurrent first lookups share one run, so parallel connections
+	// start one `op read` (and one unlock prompt), not one each.
+	out, err, _ := r.group.Do(s, func() (any, error) {
+		v, err := r.run(ctx, args)
+		if err != nil {
+			return "", err
+		}
+
+		r.mu.Lock()
+		r.cache[s] = v
+		r.mu.Unlock()
+
+		return v, nil
+	})
 	if err != nil {
 		// The reference names where the secret lives, not the secret.
 		return "", fmt.Errorf("secret %s: %w", s, err)
 	}
 
-	r.mu.Lock()
-	r.cache[s] = v
-	r.mu.Unlock()
-
-	return v, nil
+	return out.(string), nil //nolint:forcetypeassert // the func returns a string
 }
 
 // command returns the argv that resolves s, or nil when s is a literal.

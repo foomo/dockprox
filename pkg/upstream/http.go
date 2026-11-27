@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync"
 
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/pkg/errors"
@@ -21,6 +22,9 @@ type HTTPDialer struct {
 	name string
 	url  *url.URL
 	cfg  config.Upstream
+	// tls builds the TLS config on first use and keeps it, so the CA file
+	// is read once and sessions resume across dials.
+	tls func() (*tls.Config, error)
 }
 
 // NewHTTP returns an HTTPDialer.
@@ -34,7 +38,10 @@ func NewHTTP(name string, u config.Upstream) (*HTTPDialer, error) {
 		return nil, errors.New("url: host required")
 	}
 
-	return &HTTPDialer{name: name, url: parsed, cfg: u}, nil
+	d := &HTTPDialer{name: name, url: parsed, cfg: u}
+	d.tls = sync.OnceValues(d.tlsConfig)
+
+	return d, nil
 }
 
 // Name implements Dialer.
@@ -52,7 +59,7 @@ func (d *HTTPDialer) Dial(ctx context.Context, hostPort string) (net.Conn, error
 	var c net.Conn
 
 	if d.url.Scheme == "https" {
-		tlsCfg, e := d.tlsConfig()
+		tlsCfg, e := d.tls()
 		if e != nil {
 			return nil, e
 		}
@@ -102,7 +109,7 @@ func (d *HTTPDialer) Dial(ctx context.Context, hostPort string) (net.Conn, error
 }
 
 func (d *HTTPDialer) tlsConfig() (*tls.Config, error) {
-	cfg := &tls.Config{ServerName: d.url.Hostname()}
+	cfg := &tls.Config{ServerName: d.url.Hostname(), ClientSessionCache: tls.NewLRUClientSessionCache(0)}
 	if d.cfg.TLS != nil {
 		cfg.InsecureSkipVerify = d.cfg.TLS.InsecureSkipVerify
 		if d.cfg.TLS.CAFile != "" {

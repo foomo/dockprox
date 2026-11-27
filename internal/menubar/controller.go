@@ -265,7 +265,8 @@ type ProxyController struct {
 	lastApply  ApplyResult
 	startedAt  time.Time
 	configErr  error
-	listeners  []func(Status)
+	listeners  []subscriber
+	nextSub    int
 	// onApproval is set once, before Start; see OnApproval.
 	onApproval func(pending bool)
 	// manualOnly is the inverse of the autoconnect setting, so the zero
@@ -317,18 +318,23 @@ func (c *ProxyController) Snapshot() Status {
 // removes the listener.
 func (c *ProxyController) Subscribe(fn func(Status)) func() {
 	c.mu.Lock()
-	c.listeners = append(c.listeners, fn)
-	idx := len(c.listeners) - 1
+	c.nextSub++
+	id := c.nextSub
+	c.listeners = append(c.listeners, subscriber{id: id, fn: fn})
 	c.mu.Unlock()
 
 	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 
-		if idx < len(c.listeners) {
-			c.listeners[idx] = nil
-		}
+		c.listeners = slices.DeleteFunc(c.listeners, func(s subscriber) bool { return s.id == id })
 	}
+}
+
+// subscriber is one Subscribe listener; id lets its unsubscribe remove it.
+type subscriber struct {
+	id int
+	fn func(Status)
 }
 
 // OnApproval registers fn to be told when an SSH tunnel starts (true) and
@@ -982,34 +988,39 @@ type releaseSet struct {
 	lives   []dialerCtx
 }
 
-// release ends each lifetime, then Downs and Closes each dialer. It runs
-// without opMu or mu: Down and Close can wait on a dial in flight.
+// release ends each lifetime, then Downs and Closes the dialers in
+// parallel, so N VPNs do not wait N stop timeouts. It runs without opMu or
+// mu: Down and Close can wait on a dial in flight.
 func (rs releaseSet) release() {
 	for _, l := range rs.lives {
 		l.cancel()
 	}
 
-	for _, d := range rs.dialers {
-		if cd, ok := d.(connDialer); ok {
-			cd.Down()
-		}
+	var wg sync.WaitGroup
 
-		if cl, ok := d.(io.Closer); ok {
-			_ = cl.Close()
-		}
+	for _, d := range rs.dialers {
+		wg.Go(func() {
+			if cd, ok := d.(connDialer); ok {
+				cd.Down()
+			}
+
+			if cl, ok := d.(io.Closer); ok {
+				_ = cl.Close()
+			}
+		})
 	}
+
+	wg.Wait()
 }
 
 func (c *ProxyController) notify() {
 	c.mu.Lock()
 	status := c.statusLocked()
-	listeners := append([]func(Status){}, c.listeners...)
+	listeners := slices.Clone(c.listeners)
 	c.mu.Unlock()
 
-	for _, fn := range listeners {
-		if fn != nil {
-			fn(status)
-		}
+	for _, l := range listeners {
+		l.fn(status)
 	}
 }
 

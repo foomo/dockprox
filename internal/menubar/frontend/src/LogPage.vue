@@ -1,23 +1,25 @@
 <script setup lang="ts">
 // LogPage follows the log: Tail when it opens, then log:lines events.
 import { Events } from "@wailsio/runtime";
-import { nextTick, onMounted, onUnmounted, ref } from "vue";
+import { nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { AppService, LogService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
-import LogView from "./LogView.vue";
+import LogView, { type LogLine } from "./LogView.vue";
 
 const max = 2000;
 
 defineProps<{ level: string }>();
 const emit = defineEmits<{ level: [level: string] }>();
 
-const lines = ref<string[]>([]);
+// Each line keeps an id, so trimming the top does not re-render the rest.
+const lines = shallowRef<LogLine[]>([]);
+let nextId = 0;
 const follow = ref(true);
 const view = ref<HTMLElement | null>(null);
 const path = ref("");
 const failed = ref("");
 
 function append(more: string[]): void {
-  lines.value = [...lines.value, ...more].slice(-max);
+  lines.value = [...lines.value, ...more.map((text) => ({ id: nextId++, text }))].slice(-max);
   if (follow.value) {
     void nextTick(() => view.value?.scrollTo({ top: view.value.scrollHeight }));
   }

@@ -37,6 +37,7 @@ type LogService struct {
 	emit    emitter
 	visible atomic.Pointer[func() bool]
 	stop    context.CancelFunc // set by start
+	wake    chan struct{}      // 1 slot; write signals new lines to run
 
 	mu    sync.Mutex
 	part  []byte   // an unfinished line
@@ -49,7 +50,7 @@ type LogService struct {
 
 // NewLogService returns the service and its hooks.
 func NewLogService(e emitter) (*LogService, LogHooks) {
-	l := &LogService{emit: e, ring: make([]string, logRingSize)}
+	l := &LogService{emit: e, ring: make([]string, logRingSize), wake: make(chan struct{}, 1)}
 
 	return l, LogHooks{
 		Writer:     logWriter{l},
@@ -104,6 +105,13 @@ func (l *LogService) write(b []byte) {
 	if len(l.part) == 0 {
 		l.part = nil // let a long line's buffer go
 	}
+
+	if l.seq != l.sent {
+		select {
+		case l.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // start runs run until shutdown.
@@ -121,16 +129,20 @@ func (l *LogService) shutdown() {
 	}
 }
 
-// run sends new lines every logBatchInterval until ctx ends.
+// run sends new lines until ctx ends: it waits for a write, then gathers
+// lines for logBatchInterval, so an idle app does not wake up.
 func (l *LogService) run(ctx context.Context) {
-	t := time.NewTicker(logBatchInterval)
-	defer t.Stop()
-
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-l.wake:
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(logBatchInterval):
 			l.flush()
 		}
 	}

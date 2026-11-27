@@ -106,7 +106,7 @@ describe("SchemaForm", () => {
 });
 
 test("a log line with HTML renders as text", async () => {
-  const w = mount(LogView, { props: { lines: ['<img src=x onerror="alert(1)"><b>bold</b>'] } });
+  const w = mount(LogView, { props: { lines: [{ id: 0, text: '<img src=x onerror="alert(1)"><b>bold</b>' }] } });
   await nextTick();
 
   expect(w.find("img").exists()).toBe(false);
