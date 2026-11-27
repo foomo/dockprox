@@ -176,6 +176,16 @@ export function useDraft() {
     });
   }
 
+  // whenApplied runs fn once no write is waiting to be applied.
+  function whenApplied(fn: () => void): void {
+    if (!waiting.value) return fn();
+    const stop = watch(waiting, (w) => {
+      if (w) return;
+      stop();
+      fn();
+    });
+  }
+
   function onApplied(a: Applied): void {
     if (a.hash === ownHash.value) {
       result.value = a;
@@ -240,5 +250,6 @@ export function useDraft() {
     save,
     setLevel,
     pinHostKey,
+    whenApplied,
   };
 }

@@ -2,7 +2,7 @@
 // the host-key review of a connection that failed on its host key and the
 // failure sheet of any other failure. retry is the action Try again runs:
 // connect for connections, start for local ports.
-import { inject, ref, watch } from "vue";
+import { inject, ref } from "vue";
 import { AppService, ConfigService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { HostKeyView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import { installCommand } from "./check";
@@ -98,15 +98,9 @@ export function useConnActions(retry: ConnAction = "connect") {
       s.busy = false;
       return;
     }
-    const connect = () => {
+    d.whenApplied(() => {
       sheet.value = null;
       void act(s.upstream, "connect");
-    };
-    if (!d.waiting.value) return connect();
-    const stop = watch(d.waiting, (w) => {
-      if (w) return;
-      stop();
-      connect();
     });
   }
 

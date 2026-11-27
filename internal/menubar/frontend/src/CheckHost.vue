@@ -146,15 +146,9 @@ async function trust(): Promise<void> {
     return;
   }
   // Test again once the pinned key is applied.
-  const retest = () => {
+  d.whenApplied(() => {
     sheet.value = null;
     void runTest(true);
-  };
-  if (!d.waiting.value) return retest();
-  const stop = watch(d.waiting, (w) => {
-    if (w) return;
-    stop();
-    retest();
   });
 }
 
