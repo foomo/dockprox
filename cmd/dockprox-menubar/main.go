@@ -98,12 +98,9 @@ func run(cfgPath string) error {
 		go watcher.Run(watchCtx)
 	}
 
-	// The app and the tray exist only after the services; the hooks reach
-	// them when the window calls, which is later.
-	var (
-		app  *application.App
-		tray *menubar.Tray
-	)
+	// The app exists only after the services; the hooks reach it when the
+	// window calls, which is later.
+	var app *application.App
 
 	appSvc := menubar.NewAppService(menubar.SettingsPath(), ctrl, menubar.AppHooks{
 		Version:     menubar.Version(),
@@ -112,22 +109,25 @@ func run(cfgPath string) error {
 		Appearance:  menubar.ApplyAppearance,
 		LoginItem:   func() (bool, error) { return app.Autostart.IsEnabled() },
 		SetLoginItem: func(on bool) error {
-			var err error
 			if on {
-				err = app.Autostart.Enable()
-			} else {
-				err = app.Autostart.Disable()
+				return app.Autostart.Enable()
 			}
 
-			tray.Refresh()
-
-			return err
+			return app.Autostart.Disable()
 		},
-		Reveal: func(path string) error { return menubar.RevealInFinder(context.Background(), path) },
-		InstallSudoers: func(ctx context.Context) error {
-			defer tray.Refresh()
+		Reveal:         func(path string) error { return menubar.RevealInFinder(context.Background(), path) },
+		InstallSudoers: openconnect.InstallSudoersGUI,
+		ConfigPath:     cfgPath,
+		LaunchChrome: func(ctx context.Context) error {
+			st := ctrl.Snapshot()
+			if st.State != menubar.StateRunning {
+				return errors.New("start dockprox first")
+			}
 
-			return openconnect.InstallSudoersGUI(ctx)
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+
+			return menubar.LaunchChrome(ctx, st.ListenAddr, st.Chrome)
 		},
 	})
 
@@ -146,7 +146,7 @@ func run(cfgPath string) error {
 	win := menubar.NewWindow(app)
 	logHooks.SetVisible(win.Visible)
 
-	tray = menubar.NewTray(app, ctrl, logger, logPath, win)
+	menubar.NewTray(app, ctrl, logger, win)
 
 	// Start off the UI thread: it reads the config, validates ssh keys and
 	// binds every listener, which would otherwise leave the menu bar

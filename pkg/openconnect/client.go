@@ -702,7 +702,7 @@ func checkSudo(ctx context.Context, sudo, openconnect, kill, route string) error
 
 	for _, cmd := range checks {
 		if err := exec.CommandContext(ctx, sudo, append([]string{"-n", "-l"}, cmd...)...).Run(); err != nil { //nolint:gosec // binaries from lookPath
-			return fmt.Errorf("%w: run \"dockprox tun install\" or use the menu bar's Settings > Install VPN sudoers (writes %s)", ErrSudoers, SudoersPath)
+			return fmt.Errorf("%w: run \"dockprox tun install\" or install it in the menu bar app (Settings > VPN tun mode; writes %s)", ErrSudoers, SudoersPath)
 		}
 	}
 

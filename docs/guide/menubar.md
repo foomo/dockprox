@@ -1,8 +1,8 @@
 # Menu bar app (macOS)
 
-A native menu bar (tray) app ships as a separate `dockprox-menubar` binary. It runs a `dockprox` proxy in-process,
-applies changes to its config file as you save them, and exposes Start / Stop / Restart / Apply config / Open-Chrome /
-Reveal-in-Finder (logs, config) / Quit from the system tray.
+A native menu bar app ships as a separate `dockprox-menubar` binary. It runs a `dockprox` proxy in-process and
+applies changes to its config file as you save them. The menu bar menu shows the status and opens and closes
+connections; everything else lives in the dockprox window.
 
 ::: info Platform The menu bar app is **macOS only** (Wails-backed, requires cgo + macOS SDK). It is not part of the
 standard `dockprox` release archives — build it locally on a Mac.
@@ -33,8 +33,9 @@ Or run from source:
 go run -tags=safe ./cmd/dockprox-menubar
 ```
 
-The proxy auto-starts when the app launches. The tray icon reflects the running / stopped state, and dims briefly while
-a restart is in progress.
+The proxy auto-starts when the app launches. The menu bar icon shows the running or stopped state and blinks while a
+connection is being opened. On the very first launch, when the app has just written a default config, the window opens
+on Overview; on every other launch the app stays in the menu bar.
 
 ## Flags
 
@@ -66,51 +67,47 @@ Parent directories are created as needed.
 The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.dockprox/dockprox.log`; it ignores
 `logFile` from the config.
 
-## Tray actions
+## Menu
 
-| Action | Effect |
-|--------|--------|
-| **Version** (top item)      | Shows the running app version. Click to open the GitHub releases page.                                                                                                                            |
-| *(listener rows)*           | Grouped with the proxy address: one row per listener, e.g. `◉ 127.0.0.1:1080 → bastion` (SOCKS5, pinned), `◉ 127.0.0.1:1090` (SOCKS5, routes by rules) or `◉ 127.0.0.1:5432 → db.internal:5432 via bastion` (TCP forward). Click a listening one (`◉`) to stop it, or a stopped one (`○`) to start it, independently of the main proxy. A listener whose address was taken when a config change bound it shows `⚠︎ … bind failed`; click it to retry. |
-| *(upstream rows)*           | Next block: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh): connected`. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected / connecting one to disconnect — see [Upstream connection](#upstream-connection). |
-| *(forward rows)*            | Same block: one row per `forward` upstream with its fixed `addr`, e.g. `◉ staging (forward): 127.0.0.1:8443`. Read-only — see [Forward status](#forward-status). |
-| **Settings → Chrome Sandbox** | Launch an isolated Chrome instance pointed at the proxy (see [Isolated Chrome](#isolated-chrome)). Only enabled while the proxy is running. |
-| **Settings → Start / Stop** | Start the in-process proxy with the resolved config, or stop it. |
-| *(status rows)*             | Under the version, when there is something to show: `Applied 14:02: rules changed` after the last config change, and `⚠️ Config not applied: …` while the running config differs from the file — see [Config changes](#config-changes). |
-| **Settings → Restart** | Stop, reload the config from disk, and start again. Every ssh and VPN session is cut. Disabled while the proxy is not running. |
-| **Settings → Apply config** | Read the config file and apply it now, the same way a save does — see [Config changes](#config-changes). Disabled while the proxy is not running. |
-| **Settings → Autoconnect** | On (default): an `ssh` or `openconnect` upstream connects on demand when a request, listener or `via` needs it. Off: requests only use connections that are already up; opening one takes a click on its row. Saved in `~/Library/Application Support/dockprox/settings.json`. |
-| **Settings → Start at Login** | Toggle launching the app automatically at login — needed since dockprox must be running for a system-wide proxy setup to reach anything. |
-| **Settings → Reveal logs / config in Finder** | Open the log file (see [Logging](#logging)) or the resolved config file in Finder. |
-| **Quit**                    | Stop the proxy and exit the app.                                                                                                                                                                  |
-
-Listener and upstream rows are disabled while the main proxy is not running.
+| Item | Effect |
+|------|--------|
+| **Status line** | `dockprox · Running · 127.0.0.1:8888`, `Stopped`, `Starting…` or `⚠︎ Couldn't start`; `⚠︎ … changes not applied` while the running config differs from the file. Click to open the window. |
+| *(connection rows)* | While running: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh): connected`. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected or connecting one to disconnect it — see [Upstream connection](#upstream-connection). |
+| **Check a host…** | Opens the window on Overview with the Check a host field focused. |
+| **Open dockprox…** | Opens the window. |
+| **Quit dockprox** | Stops the proxy and exits the app. |
 
 ```
-┌────────────────────────────────────────┐
-│ 🏄‍♂️ v1.x.y                              │
-├────────────────────────────────────────┤
-│ ◉ 127.0.0.1:8888                       │
-│ ◉ 127.0.0.1:1080 → bastion             │
-│ ◉ 127.0.0.1:1090                       │
-├────────────────────────────────────────┤
-│ ◉ bastion (ssh): connected             │
-│ ◉ vpn (openconnect): connected         │
-│ ◉ cluster-a (forward): 127.0.0.1:10310 │
-├────────────────────────────────────────┤┌────────────────────────────────────────┐
-│ ⚙︎ Settings                             ││ ▶︎ Chrome Sandbox                       │
-├────────────────────────────────────────┤├────────────────────────────────────────┤
-│ ⏏︎ Quit                                 ││ ⏹︎ Stop                                 │
-└────────────────────────────────────────┘│ ↺ Restart                              │
-                                          │ ⟳ Apply config                         │
-                                          ├────────────────────────────────────────┤
-                                          │ ☑︎ Autoconnect                          │
-                                          │ □ Start at Login                       │
-                                          ├────────────────────────────────────────┤
-                                          │ ↗ Reveal logs in Finder                │
-                                          │ ↗ Reveal config in Finder              │
-                                          └────────────────────────────────────────┘
+┌──────────────────────────────────────┐
+│ dockprox · Running · 127.0.0.1:8888  │
+├──────────────────────────────────────┤
+│ ◉ bastion (ssh): connected           │
+│ ○ vpn (openconnect): disconnected    │
+├──────────────────────────────────────┤
+│ Check a host…                        │
+│ Open dockprox…                       │
+├──────────────────────────────────────┤
+│ Quit dockprox                        │
+└──────────────────────────────────────┘
 ```
+
+## Window
+
+The window has a sidebar with the status and five sections. Closing it keeps the app running in the menu bar.
+
+| Section | What it does |
+|---------|--------------|
+| **Overview** | The status with **Start** / **Stop**, and why a start failed with the fix (change the port, install the sudoers file). **Check a host** says which route a host takes as you type, and **Test connection** dials it through the same path the proxy uses, with a plain reason and next step when it fails (an untrusted host key can be reviewed and pinned from there). Below: the connections and where traffic goes. |
+| **Routes** | Add a route at the top; routes grouped by path, collapsed until opened. A host that an earlier rule always matches first is marked "Never applies". **Order** lists the rules in file order to move them; the first match wins. |
+| **Connections** | Each upstream with its live state, connect / disconnect, and the host-key review; open one to edit it. **Add connection** adds a new one on top. |
+| **Local ports** | Each SOCKS5 or TCP listener with its state and start / stop; open one to edit it. |
+| **Settings** | Appearance (System / Light / Dark), **Connect automatically** (autoconnect), **Start at login**, the config file (show in Finder, open in editor), the general fields, Chrome with **Open Chrome**, the tun-mode sudoers file (install, show in Finder) and the live log with **Show log file in Finder**. |
+
+Edits on Routes, Connections, Local ports and Settings form one draft; **Save…** writes it to the config file,
+keeping its comments and layout, and lists the sessions the change would cut before it does.
+
+Appearance, autoconnect and start at login are app preferences: they are saved in
+`~/Library/Application Support/dockprox/settings.json`, not in the config file.
 
 ## Config changes
 
@@ -128,17 +125,17 @@ does not touch stay up and ask for no new approval:
 | Main `listen` changed                    | The proxy moves to the new address; accepted connections keep working. Point clients at the new address.                                                                       |
 | `logLevel` changed                       | Applies at once.                                                                                                                                                                |
 | `logFile` changed                        | Ignored by the menu bar app — see [Logging](#logging).                                                                                                                          |
-| `chrome` changed                         | Used at the next **Chrome Sandbox** launch.                                                                                                                                     |
+| `chrome` changed                         | Used at the next **Open Chrome**.                                                                                                                                               |
 
-After each change the menu shows a row such as `Applied 14:02: rules changed, upstream vpn replaced, 1 session(s) cut`.
+After a save from the window, a banner shows what was applied, such as `Applied: rules changed, upstream vpn replaced`.
 
 A file that does not load (a YAML or validation error) or that was deleted changes nothing: the proxy keeps running the
-last good config, and the menu shows `⚠️ Config not applied: …` with the error until a valid save. The same row appears
-when part of a change failed, such as a listener whose address is taken.
+last good config, Overview shows "Changes in the file are not applied" with the error, and the menu's status line says
+`changes not applied`, until a valid save. The same happens when part of a change failed, such as a listener whose
+address is taken.
 
-**Settings → Apply config** applies the file by hand, for example after fixing the cause of a failed part.
-**Restart** still rebuilds everything from scratch. While the proxy is stopped, saves are not applied; **Start** reads
-the file.
+While the proxy is stopped, saves are not applied; **Start** reads the file. To rebuild everything from scratch, Stop
+and Start.
 
 ## Upstream connection
 
@@ -146,10 +143,10 @@ Each `ssh` and `openconnect` upstream has a row with the state of its connection
 
 | Glyph | Meaning                                                                                       |
 |-------|-----------------------------------------------------------------------------------------------|
-| `○`   | Disconnected: never connected yet, or disconnected from the menu. Click to connect.           |
+| `○`   | Disconnected: never connected yet, or disconnected by you. Click to connect.                  |
 | `⊙`   | Connecting. For `openconnect`, approve the MFA prompt on your device. Click to abort.         |
 | `☎︎`   | Waiting for you to approve the SSH key in your agent (see [1Password SSH agent](#1password-ssh-agent)). Click to abort. |
-| `⚠︎`   | The last attempt failed, or the connection dropped; the reason is in the log. Click to retry. |
+| `⚠︎`   | The last attempt failed, or the connection dropped; the window shows why. Click to retry.     |
 | `◉`   | Connected. Click to disconnect.                                                               |
 
 With **Autoconnect** on (the default), a connection also opens on its own
@@ -195,40 +192,25 @@ upstream shows `☎︎`, open the 1Password menu and select **SSH request waitin
 
 ## Forward status
 
-Each `forward` upstream gets a row showing its configured `addr` and whether that endpoint currently accepts a TCP
-connection:
-
-| Glyph | Meaning                                                        |
-|-------|----------------------------------------------------------------|
-| `◉`   | The endpoint accepted a connection.                            |
-| `○`   | The dial failed — nothing is listening, or it timed out.       |
-| `?`   | Not probed yet (shown until the first probe of the session).   |
-
-Unlike tunnels, forwards have no listener of their own to start or stop, so the rows are informational only.
-
-Endpoints are probed when you open the menu, not on a background timer — so there is no periodic dial traffic while the
-menu is closed. The menu opens immediately with the previous verdicts and updates in place once the probes land, each
-capped at 500ms. A successful dial only proves something is listening on that address; it does not check that the backend
-behind it is healthy.
+A `forward` upstream has no connection of its own, so the window shows whether its configured `addr` accepts a TCP
+connection: "Answering" or "Not answering". The endpoints are probed when the window opens, after a config change, and
+whenever the window becomes visible again, each capped at 500ms — never on a background timer. A successful dial only
+proves something is listening on that address; it does not check that the backend behind it is healthy.
 
 ## Responsiveness
 
-Menu clicks are dispatched on the macOS UI thread, so any action that touches the filesystem, binds a listener, or waits
-on a shutdown runs on a background goroutine instead — the menu bar stays responsive while it works. The tray icon dims
-and the affected actions are disabled until the action completes, which also prevents a second click from racing the
-first.
+Menu clicks are dispatched on the macOS UI thread, so connecting and disconnecting run on a background goroutine
+instead — the menu bar stays responsive while it works, and a second click while one is in flight is ignored.
 
 Shutdown waits are bounded: **Stop** and stopping a tunnel wait at most 5s for the listener's accept loop to return.
 Cancelling already closes the listener, so this deadline only matters if that goroutine is wedged — exceeding it logs a
 warning and gives up the wait rather than freezing the app, and the proxy is stopped either way. One deadline covers the
 proxy and all tunnels together, so N tunnels cannot stack N timeouts.
 
-**Restart** deliberately proceeds even if its Stop phase times out: the listener is already closed, so Start can rebind,
-and bailing out would leave the proxy down.
-
 ## Isolated Chrome
 
-**Settings → Chrome Sandbox** launches Chrome against the proxy's listen address without touching your own Chrome profile:
+**Settings → Chrome → Open Chrome** launches Chrome against the proxy's listen address without touching your own Chrome
+profile. It needs the proxy running:
 
 ```sh
 open -n -a "Google Chrome" --args \
@@ -268,7 +250,7 @@ returns after every rebuild. Going through `open` hands the launch to LaunchServ
 bundle and no permission is needed.
 :::
 
-Changes to the `chrome` section apply at the next **Chrome Sandbox** launch; saving the config is enough.
+Changes to the `chrome` section apply at the next **Open Chrome**; saving the config is enough.
 
 ::: warning Incognito and the profile
 `--incognito` still uses the `--user-data-dir` above, but discards session state on exit — so logins do not persist

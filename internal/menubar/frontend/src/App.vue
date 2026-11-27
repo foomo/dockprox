@@ -45,9 +45,19 @@ async function navigate(s: Section, anchor?: string): Promise<void> {
 let off: (() => void) | undefined;
 
 onMounted(async () => {
-  off = Events.On("status", (ev) => {
+  const offStatus = Events.On("status", (ev) => {
     setStatus(ev.data as StatusView);
   });
+  // The menu bar's "Check a host…" opens the window on the field.
+  const offCheck = Events.On("window:check", async () => {
+    await navigate("overview");
+    await nextTick();
+    document.querySelector<HTMLInputElement>("input.host-field[aria-label='Host to check']")?.focus();
+  });
+  off = () => {
+    offStatus();
+    offCheck();
+  };
 
   try {
     setStatus(await ConfigService.Status());

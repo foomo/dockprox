@@ -138,7 +138,10 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
           <code>--config</code>.
         </div>
       </div>
-      <button type="button" @click="ConfigService.OpenConfigFile()">Open in editor</button>
+      <div class="actions">
+        <button type="button" @click="run(() => AppService.RevealConfig())">Show in Finder</button>
+        <button type="button" @click="ConfigService.OpenConfigFile()">Open in editor</button>
+      </div>
     </div>
   </section>
   <h2>General</h2>
@@ -153,7 +156,11 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
       :omit="['version', 'upstreams', 'rules', 'listeners', 'chrome']"
     />
   </section>
-  <h2>Chrome</h2>
+  <div class="group-head">
+    <h2>Chrome</h2>
+    <span class="caption">An isolated Chrome profile that uses dockprox.</span>
+    <button type="button" class="link" @click="run(() => AppService.LaunchChrome())">Open Chrome</button>
+  </div>
   <section class="group form-group">
     <SchemaForm :root="root" :schema="def(root, 'Chrome')" :cfg="cfg" :path="['chrome']" :errors="errors" :upstream-names="names" />
   </section>

@@ -15,64 +15,23 @@ var allConnStates = []sshclient.ConnState{
 	sshclient.ConnAwaitingApproval,
 }
 
-func TestTunnelRow(t *testing.T) {
+func TestMenuStatus(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		status    TunnelStatus
-		wantGlyph string
-		wantLabel string
-		wantAct   tunnelAction
+		st   Status
+		want string
 	}{
+		{Status{State: StateRunning, ListenAddr: "127.0.0.1:8888"}, "dockprox · Running · 127.0.0.1:8888"},
 		{
-			name:      "pinned, stopped",
-			status:    TunnelStatus{Name: "127.0.0.1:1080", Upstream: "bastion", State: TunnelStopped},
-			wantGlyph: "○",
-			wantLabel: "127.0.0.1:1080 → bastion",
-			wantAct:   tunnelActionStart,
+			Status{State: StateRunning, ListenAddr: "127.0.0.1:8888", ConfigError: errors.New("line 3")},
+			"⚠︎ dockprox · Running · 127.0.0.1:8888 · changes not applied",
 		},
-		{
-			name:      "bind failed",
-			status:    TunnelStatus{Name: "127.0.0.1:1080", State: TunnelStopped, Err: errors.New("address in use")},
-			wantGlyph: "⚠︎",
-			wantLabel: "127.0.0.1:1080: bind failed",
-			wantAct:   tunnelActionStart,
-		},
-		{
-			name:      "pinned, listening",
-			status:    TunnelStatus{Name: "127.0.0.1:1080", Upstream: "bastion", State: TunnelListening, Addr: "127.0.0.1:1080"},
-			wantGlyph: "◉",
-			wantLabel: "127.0.0.1:1080 → bastion",
-			wantAct:   tunnelActionStop,
-		},
-		{
-			name:      "tcp, pinned",
-			status:    TunnelStatus{Name: "127.0.0.1:5432", Upstream: "bastion", Target: "db.internal:5432", State: TunnelListening},
-			wantGlyph: "◉",
-			wantLabel: "127.0.0.1:5432 → db.internal:5432 via bastion",
-			wantAct:   tunnelActionStop,
-		},
-		{
-			name:      "tcp, routed by rules",
-			status:    TunnelStatus{Name: "127.0.0.1:5432", Target: "db.internal:5432", State: TunnelStopped},
-			wantGlyph: "○",
-			wantLabel: "127.0.0.1:5432 → db.internal:5432",
-			wantAct:   tunnelActionStart,
-		},
-		{
-			name:      "routed by rules",
-			status:    TunnelStatus{Name: "127.0.0.1:1090", State: TunnelListening, Addr: "127.0.0.1:1090"},
-			wantGlyph: "◉",
-			wantLabel: "127.0.0.1:1090",
-			wantAct:   tunnelActionStop,
-		},
+		{Status{State: StateStarting}, "dockprox · Starting…"},
+		{Status{State: StateError, LastError: errors.New("boom")}, "⚠︎ dockprox · Couldn't start"},
+		{Status{State: StateStopped}, "dockprox · Stopped"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			glyph, label, act := tunnelRow(tc.status)
-			if glyph != tc.wantGlyph || label != tc.wantLabel || act != tc.wantAct {
-				t.Fatalf("tunnelRow = %q, %q, %v; want %q, %q, %v",
-					glyph, label, act, tc.wantGlyph, tc.wantLabel, tc.wantAct)
-			}
-		})
+		if got := menuStatus(tc.st); got != tc.want {
+			t.Errorf("menuStatus(%v) = %q, want %q", tc.st.State, got, tc.want)
+		}
 	}
 }
 

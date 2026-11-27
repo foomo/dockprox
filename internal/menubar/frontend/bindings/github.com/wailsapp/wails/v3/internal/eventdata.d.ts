@@ -17,6 +17,7 @@ declare module "@wailsio/runtime" {
             "log:lines": string[];
             "status": menubar$0.StatusView;
             "system:wake": string;
+            "window:check": string;
         }
     }
 }

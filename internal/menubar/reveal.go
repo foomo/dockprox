@@ -16,12 +16,3 @@ func RevealInFinder(ctx context.Context, path string) error {
 func buildRevealCommand(ctx context.Context, path string) *exec.Cmd {
 	return exec.CommandContext(ctx, "open", "-R", path)
 }
-
-// releasesURL is the GitHub releases page for this project.
-const releasesURL = "https://github.com/foomo/dockprox/releases"
-
-// openReleases opens the GitHub releases page in the default browser.
-// Returns nil if the launch was started (does not wait for completion).
-func openReleases() error {
-	return exec.CommandContext(context.Background(), "open", releasesURL).Start()
-}

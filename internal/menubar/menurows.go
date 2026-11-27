@@ -5,53 +5,24 @@ import (
 	"github.com/foomo/dockprox/pkg/sshclient"
 )
 
-// tunnelAction is what clicking a tunnel's menu row does.
-type tunnelAction int
-
-const (
-	// tunnelActionStart binds the tunnel's listener (and connects it).
-	tunnelActionStart tunnelAction = iota
-	// tunnelActionStop releases the tunnel's listener.
-	tunnelActionStop
-)
-
-// tunnelRow decides how one listener's row is presented: the glyph, the
-// label, and what a click does. Labels:
-//
-//	<listen> → <upstream>                  socks5, pinned
-//	<listen>                               socks5, routed by rules
-//	<listen> → <target> via <upstream>     tcp, pinned
-//	<listen> → <target>                    tcp, routed by rules
-//
-//	○  stopped — no listener   (click starts it)
-//	⚠︎  bind failed             (click retries it)
-//	◉  listening               (click stops it)
-//
-// Glyph and action are derived together, in one place, because they must
-// agree — a row that reads "stopped" must start the tunnel, and a row that
-// reads "up" must stop it. The connection of a pinned upstream is shown on
-// that upstream's own row, see upstreamRow.
-func tunnelRow(ts TunnelStatus) (glyph, label string, action tunnelAction) { //nolint:nonamedreturns // named for the doc comment's sake
-	label = ts.Name
-
-	switch {
-	case ts.Target != "" && ts.Upstream != "":
-		label += " → " + ts.Target + " via " + ts.Upstream
-	case ts.Target != "":
-		label += " → " + ts.Target
-	case ts.Upstream != "":
-		label += " → " + ts.Upstream
-	}
-
-	if ts.State != TunnelListening {
-		if ts.Err != nil {
-			return "⚠︎", label + ": bind failed", tunnelActionStart
+// menuStatus is the menu's status line, as the window's status card
+// words it.
+func menuStatus(st Status) string {
+	switch st.State {
+	case StateRunning:
+		line := "dockprox · Running · " + st.ListenAddr
+		if st.ConfigError != nil {
+			return "⚠︎ " + line + " · changes not applied"
 		}
 
-		return "○", label, tunnelActionStart
+		return line
+	case StateStarting:
+		return "dockprox · Starting…"
+	case StateError:
+		return "⚠︎ dockprox · Couldn't start"
+	default:
+		return "dockprox · Stopped"
 	}
-
-	return "◉", label, tunnelActionStop
 }
 
 // upstreamRow decides how one ssh or openconnect upstream's row is

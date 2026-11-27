@@ -27,6 +27,10 @@ type AppHooks struct {
 	// InstallSudoers installs the sudoers drop-in, asking for an
 	// administrator password.
 	InstallSudoers func(ctx context.Context) error
+	// ConfigPath is the config file Settings reveals.
+	ConfigPath string
+	// LaunchChrome opens the isolated Chrome that uses the proxy.
+	LaunchChrome func(ctx context.Context) error
 }
 
 // autoconnecter is the part of ProxyController an AppService uses.
@@ -135,6 +139,18 @@ func (s *AppService) SetStartAtLogin(on bool) error {
 
 // RevealLog shows the log file in Finder.
 func (s *AppService) RevealLog() error { return s.reveal(s.hooks.LogPath) }
+
+// RevealConfig shows the config file in Finder.
+func (s *AppService) RevealConfig() error { return s.reveal(s.hooks.ConfigPath) }
+
+// LaunchChrome opens an isolated Chrome profile that uses the proxy.
+func (s *AppService) LaunchChrome(ctx context.Context) error {
+	if s.hooks.LaunchChrome == nil {
+		return errors.New("Chrome is not available")
+	}
+
+	return s.hooks.LaunchChrome(ctx)
+}
 
 // RevealSudoers shows the sudoers drop-in in Finder.
 func (s *AppService) RevealSudoers() error { return s.reveal(s.hooks.SudoersPath) }

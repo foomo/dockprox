@@ -31,12 +31,26 @@ export function InstallSudoers(): $CancellablePromise<void> {
 }
 
 /**
+ * LaunchChrome opens an isolated Chrome profile that uses the proxy.
+ */
+export function LaunchChrome(): $CancellablePromise<void> {
+    return $Call.ByID(1250904727);
+}
+
+/**
  * Prefs returns the preferences.
  */
 export function Prefs(): $CancellablePromise<$models.AppPrefs> {
     return $Call.ByID(1964086792).then(($result: any) => {
         return $$createType0($result);
     });
+}
+
+/**
+ * RevealConfig shows the config file in Finder.
+ */
+export function RevealConfig(): $CancellablePromise<void> {
+    return $Call.ByID(2792785737);
 }
 
 /**

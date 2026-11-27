@@ -8,6 +8,9 @@ import (
 // sleep: connection states may be stale until the next keepalive.
 const EventWake = "system:wake"
 
+// EventCheckHost asks the window to focus Check a host.
+const EventCheckHost = "window:check"
+
 // emitter sends an event to the window.
 type emitter interface {
 	Emit(name string, data ...any)
