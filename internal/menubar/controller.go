@@ -109,10 +109,12 @@ type Status struct {
 	State      State
 	ListenAddr string
 	ConfigPath string
-	LastError  error
-	Tunnels    []TunnelStatus
-	Forwards   []ForwardStatus
-	Upstreams  []UpstreamStatus
+	// Autoconnect is the autoconnect setting; see SetAutoconnect.
+	Autoconnect bool
+	LastError   error
+	Tunnels     []TunnelStatus
+	Forwards    []ForwardStatus
+	Upstreams   []UpstreamStatus
 	// Chrome is the loaded config's chrome section, or nil when the
 	// controller is not running or the section is absent.
 	Chrome *config.Chrome
@@ -1038,6 +1040,7 @@ func (c *ProxyController) statusLocked() Status {
 		State:       c.state,
 		ListenAddr:  c.listen,
 		ConfigPath:  c.cfgPath,
+		Autoconnect: c.Autoconnect(),
 		LastError:   c.lastErr,
 		Tunnels:     c.tunnelStatusLocked(),
 		LastApply:   c.lastApply,

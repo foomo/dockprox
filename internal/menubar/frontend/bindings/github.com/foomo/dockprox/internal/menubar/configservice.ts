@@ -73,13 +73,22 @@ export function SetLogLevel(level: string, hash: string): $CancellablePromise<$m
 }
 
 /**
+ * Status returns the current status, as the status event carries it.
+ */
+export function Status(): $CancellablePromise<$models.StatusView> {
+    return $Call.ByID(374318193).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * Validate returns every validation error of the draft, with defaults
  * applied as the loader applies them. The error is set only for a draft
  * that does not decode.
  */
 export function Validate(d: $models.Draft): $CancellablePromise<config$0.FieldError[]> {
     return $Call.ByID(2180877929, d).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -87,5 +96,6 @@ export function Validate(d: $models.Draft): $CancellablePromise<config$0.FieldEr
 const $$createType0 = $models.Draft.createFrom;
 const $$createType1 = $models.Preview.createFrom;
 const $$createType2 = $models.SaveResult.createFrom;
-const $$createType3 = config$0.FieldError.createFrom;
-const $$createType4 = $Create.Array($$createType3);
+const $$createType3 = $models.StatusView.createFrom;
+const $$createType4 = config$0.FieldError.createFrom;
+const $$createType5 = $Create.Array($$createType4);

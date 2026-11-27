@@ -179,6 +179,35 @@ export class Draft {
 }
 
 /**
+ * ForwardView is a forward upstream's fixed dial target in a StatusView.
+ * Whether it answers comes from ControlService.ProbeForwards.
+ */
+export class ForwardView {
+    "name": string;
+    "addr": string;
+
+    /** Creates a new ForwardView instance. */
+    constructor($$source: Partial<ForwardView> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("addr" in $$source)) {
+            this["addr"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ForwardView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ForwardView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ForwardView($$parsedSource as Partial<ForwardView>);
+    }
+}
+
+/**
  * Preview is what saving a draft would change in the running proxy.
  */
 export class Preview {
@@ -270,7 +299,7 @@ export class SaveResult {
 }
 
 /**
- * StatusView is the payload of status.
+ * StatusView is the payload of status and the result of Status.
  */
 export class StatusView {
     "state": string;
@@ -278,10 +307,42 @@ export class StatusView {
     "configError"?: string;
     "lastApply"?: Applied | null;
 
+    /**
+     * ListenAddr is the proxy's bound address while running, else the
+     * file's listen address.
+     */
+    "listenAddr"?: string;
+    "configPath": string;
+    "autoconnect": boolean;
+
+    /**
+     * FromFile is set when the connections below come from the config file
+     * because the proxy is not running; they then carry no state.
+     */
+    "fromFile"?: boolean;
+    "upstreams": UpstreamView[];
+    "forwards": ForwardView[];
+    "tunnels": TunnelView[];
+
     /** Creates a new StatusView instance. */
     constructor($$source: Partial<StatusView> = {}) {
         if (!("state" in $$source)) {
             this["state"] = "";
+        }
+        if (!("configPath" in $$source)) {
+            this["configPath"] = "";
+        }
+        if (!("autoconnect" in $$source)) {
+            this["autoconnect"] = false;
+        }
+        if (!("upstreams" in $$source)) {
+            this["upstreams"] = [];
+        }
+        if (!("forwards" in $$source)) {
+            this["forwards"] = [];
+        }
+        if (!("tunnels" in $$source)) {
+            this["tunnels"] = [];
         }
 
         Object.assign(this, $$source);
@@ -292,11 +353,88 @@ export class StatusView {
      */
     static createFrom($$source: any = {}): StatusView {
         const $$createField3_0 = $$createType8;
+        const $$createField8_0 = $$createType10;
+        const $$createField9_0 = $$createType12;
+        const $$createField10_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("lastApply" in $$parsedSource) {
             $$parsedSource["lastApply"] = $$createField3_0($$parsedSource["lastApply"]);
         }
+        if ("upstreams" in $$parsedSource) {
+            $$parsedSource["upstreams"] = $$createField8_0($$parsedSource["upstreams"]);
+        }
+        if ("forwards" in $$parsedSource) {
+            $$parsedSource["forwards"] = $$createField9_0($$parsedSource["forwards"]);
+        }
+        if ("tunnels" in $$parsedSource) {
+            $$parsedSource["tunnels"] = $$createField10_0($$parsedSource["tunnels"]);
+        }
         return new StatusView($$parsedSource as Partial<StatusView>);
+    }
+}
+
+/**
+ * TunnelView is a listener in a StatusView.
+ */
+export class TunnelView {
+    "listen": string;
+    "upstream"?: string;
+    "target"?: string;
+
+    /**
+     * State is a TunnelState name; empty when FromFile.
+     */
+    "state"?: string;
+    "error"?: string;
+
+    /** Creates a new TunnelView instance. */
+    constructor($$source: Partial<TunnelView> = {}) {
+        if (!("listen" in $$source)) {
+            this["listen"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TunnelView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TunnelView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TunnelView($$parsedSource as Partial<TunnelView>);
+    }
+}
+
+/**
+ * UpstreamView is an ssh or openconnect upstream in a StatusView.
+ */
+export class UpstreamView {
+    "name": string;
+    "type": string;
+
+    /**
+     * State is a sshclient.ConnState name; empty when FromFile.
+     */
+    "state"?: string;
+
+    /** Creates a new UpstreamView instance. */
+    constructor($$source: Partial<UpstreamView> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UpstreamView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UpstreamView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UpstreamView($$parsedSource as Partial<UpstreamView>);
     }
 }
 
@@ -310,3 +448,9 @@ const $$createType5 = config$0.FieldError.createFrom;
 const $$createType6 = $Create.Array($$createType5);
 const $$createType7 = Applied.createFrom;
 const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = UpstreamView.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = ForwardView.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = TunnelView.createFrom;
+const $$createType14 = $Create.Array($$createType13);

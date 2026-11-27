@@ -13,6 +13,7 @@ import (
 
 	"github.com/foomo/dockprox/internal/menubar"
 	"github.com/foomo/dockprox/pkg/config"
+	"github.com/foomo/dockprox/pkg/sshclient"
 	"github.com/foomo/dockprox/pkg/supervisor"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +45,8 @@ type fakeCtrl struct {
 	res     menubar.ApplyResult
 	err     error
 	subs    []func(menubar.Status)
+	// snap is what Snapshot returns, with State set to state.
+	snap menubar.Status
 }
 
 func (f *fakeCtrl) PlanApply(cfg *config.Config) (supervisor.Plan, menubar.Cost) {
@@ -77,7 +80,10 @@ func (f *fakeCtrl) Snapshot() menubar.Status {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return menubar.Status{State: f.state}
+	st := f.snap
+	st.State = f.state
+
+	return st
 }
 
 func (f *fakeCtrl) calls() []applyCall {
@@ -431,6 +437,86 @@ func TestConfigService_Status(t *testing.T) {
 	assert.Equal(t, "bad file", v.ConfigError)
 	require.NotNil(t, v.LastApply)
 	assert.Equal(t, "rules changed", v.LastApply.Summary)
+}
+
+const statusConfig = `version: 1
+listen: "127.0.0.1:9999"
+upstreams:
+  vpn:
+    type: openconnect
+    server: https://vpn.example.com
+  bastion:
+    type: ssh
+    host: bastion.example.com
+    user: me
+    keyFile: /dev/null
+  db:
+    type: forward
+    addr: "127.0.0.1:5432"
+listeners:
+  - listen: "127.0.0.1:1081"
+    upstream: bastion
+  - type: tcp
+    listen: "127.0.0.1:1080"
+    target: "db.internal:5432"
+`
+
+func TestConfigService_StatusStoppedReadsFile(t *testing.T) {
+	env := newSvc(t, statusConfig, menubar.StateStopped)
+	env.ctrl.snap = menubar.Status{ConfigPath: env.path, Autoconnect: true}
+
+	v := env.svc.Status()
+
+	assert.Equal(t, menubar.StatusView{
+		State:       "stopped",
+		ListenAddr:  "127.0.0.1:9999",
+		ConfigPath:  env.path,
+		Autoconnect: true,
+		FromFile:    true,
+		Upstreams:   []menubar.UpstreamView{{Name: "bastion", Type: "ssh"}, {Name: "vpn", Type: "openconnect"}},
+		Forwards:    []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}},
+		Tunnels: []menubar.TunnelView{
+			{Listen: "127.0.0.1:1080", Target: "db.internal:5432"},
+			{Listen: "127.0.0.1:1081", Upstream: "bastion"},
+		},
+	}, v)
+}
+
+func TestConfigService_StatusStoppedInvalidFile(t *testing.T) {
+	env := newSvc(t, "version: 1\nlisten: [\n", menubar.StateError)
+	env.ctrl.snap = menubar.Status{LastError: errors.New("load config: boom")}
+
+	v := env.svc.Status()
+
+	assert.Equal(t, "error", v.State)
+	assert.Equal(t, "load config: boom", v.LastError)
+	assert.False(t, v.FromFile)
+	assert.Empty(t, v.Upstreams)
+	assert.NotNil(t, v.Upstreams)
+}
+
+func TestConfigService_StatusRunningIsLive(t *testing.T) {
+	env := newSvc(t, statusConfig, menubar.StateRunning)
+	env.ctrl.snap = menubar.Status{
+		ListenAddr: "127.0.0.1:8888",
+		Upstreams: []menubar.UpstreamStatus{
+			{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnAwaitingApproval},
+		},
+		Forwards: []menubar.ForwardStatus{{Name: "db", Addr: "127.0.0.1:5432"}},
+		Tunnels: []menubar.TunnelStatus{
+			{Name: "127.0.0.1:1081", Upstream: "bastion", State: menubar.TunnelStopped, Err: errors.New("address in use")},
+		},
+	}
+
+	v := env.svc.Status()
+
+	assert.False(t, v.FromFile)
+	assert.Equal(t, "127.0.0.1:8888", v.ListenAddr)
+	assert.Equal(t, []menubar.UpstreamView{{Name: "bastion", Type: "ssh", State: "awaiting approval"}}, v.Upstreams)
+	assert.Equal(t, []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}}, v.Forwards)
+	assert.Equal(t, []menubar.TunnelView{
+		{Listen: "127.0.0.1:1081", Upstream: "bastion", State: "stopped", Error: "address in use"},
+	}, v.Tunnels)
 }
 
 func TestConfigService_SetLogLevel(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/foomo/dockprox/pkg/config"
@@ -90,12 +91,48 @@ type AppliedItem struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// StatusView is the payload of status.
+// StatusView is the payload of status and the result of Status.
 type StatusView struct {
 	State       string   `json:"state"`
 	LastError   string   `json:"lastError,omitempty"`
 	ConfigError string   `json:"configError,omitempty"`
 	LastApply   *Applied `json:"lastApply,omitempty"`
+	// ListenAddr is the proxy's bound address while running, else the
+	// file's listen address.
+	ListenAddr  string `json:"listenAddr,omitempty"`
+	ConfigPath  string `json:"configPath"`
+	Autoconnect bool   `json:"autoconnect"`
+	// FromFile is set when the connections below come from the config file
+	// because the proxy is not running; they then carry no state.
+	FromFile  bool           `json:"fromFile,omitempty"`
+	Upstreams []UpstreamView `json:"upstreams"`
+	Forwards  []ForwardView  `json:"forwards"`
+	Tunnels   []TunnelView   `json:"tunnels"`
+}
+
+// UpstreamView is an ssh or openconnect upstream in a StatusView.
+type UpstreamView struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	// State is a sshclient.ConnState name; empty when FromFile.
+	State string `json:"state,omitempty"`
+}
+
+// ForwardView is a forward upstream's fixed dial target in a StatusView.
+// Whether it answers comes from ControlService.ProbeForwards.
+type ForwardView struct {
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+}
+
+// TunnelView is a listener in a StatusView.
+type TunnelView struct {
+	Listen   string `json:"listen"`
+	Upstream string `json:"upstream,omitempty"`
+	Target   string `json:"target,omitempty"`
+	// State is a TunnelState name; empty when FromFile.
+	State string `json:"state,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // ConfigHooks are the Go-side hooks of a ConfigService. They are values,
@@ -126,9 +163,14 @@ type ConfigService struct {
 func NewConfigService(ctrl controller, path string, e emitter) (*ConfigService, ConfigHooks) {
 	s := &ConfigService{ctrl: ctrl, path: path, emit: e}
 
-	ctrl.Subscribe(func(st Status) { e.Emit(EventStatus, statusView(st)) })
+	ctrl.Subscribe(func(st Status) { e.Emit(EventStatus, s.statusView(st)) })
 
 	return s, ConfigHooks{OnChange: s.onChange, NoWatcher: s.setNoWatcher}
+}
+
+// Status returns the current status, as the status event carries it.
+func (s *ConfigService) Status() StatusView {
+	return s.statusView(s.ctrl.Snapshot())
 }
 
 // Load reads the config file as a draft.
@@ -361,8 +403,18 @@ func applied(res ApplyResult) Applied {
 	return a
 }
 
-func statusView(st Status) StatusView {
-	v := StatusView{State: st.State.String()}
+// statusView converts st. While the proxy is not running, st has no
+// config, so the listen address and the connections come from the file.
+func (s *ConfigService) statusView(st Status) StatusView {
+	v := StatusView{
+		State:       st.State.String(),
+		ListenAddr:  st.ListenAddr,
+		ConfigPath:  st.ConfigPath,
+		Autoconnect: st.Autoconnect,
+		Upstreams:   []UpstreamView{},
+		Forwards:    []ForwardView{},
+		Tunnels:     []TunnelView{},
+	}
 
 	if st.LastError != nil {
 		v.LastError = st.LastError.Error()
@@ -377,7 +429,66 @@ func statusView(st Status) StatusView {
 		v.LastApply = &a
 	}
 
+	if st.State != StateRunning {
+		s.fileConnections(&v)
+
+		return v
+	}
+
+	for _, u := range st.Upstreams {
+		v.Upstreams = append(v.Upstreams, UpstreamView{Name: u.Name, Type: u.Type, State: u.ConnState.String()})
+	}
+
+	for _, f := range st.Forwards {
+		v.Forwards = append(v.Forwards, ForwardView(f))
+	}
+
+	for _, t := range st.Tunnels {
+		tv := TunnelView{Listen: t.Name, Upstream: t.Upstream, Target: t.Target, State: t.State.String()}
+		if t.Err != nil {
+			tv.Error = t.Err.Error()
+		}
+
+		v.Tunnels = append(v.Tunnels, tv)
+	}
+
 	return v
+}
+
+// fileConnections fills v's listen address and connections from the
+// config file. A file that parses but does not validate still lists them,
+// so the window is not blank while the error is fixed. It leaves them empty
+// when the file does not parse; the status carries that error elsewhere.
+func (s *ConfigService) fileConnections(v *StatusView) {
+	src, err := os.ReadFile(s.path)
+	if err != nil {
+		return
+	}
+
+	raw, err := config.LoadRawBytes(src)
+	if err != nil {
+		return
+	}
+
+	cfg := config.WithDefaults(raw)
+	v.FromFile = true
+	v.ListenAddr = cfg.Listen
+
+	for _, name := range connNames(cfg) {
+		v.Upstreams = append(v.Upstreams, UpstreamView{Name: name, Type: cfg.Upstreams[name].Type})
+	}
+
+	for _, f := range forwardStatus(cfg) {
+		v.Forwards = append(v.Forwards, ForwardView(f))
+	}
+
+	ls := slices.SortedFunc(slices.Values(cfg.Listeners), func(a, b config.Listener) int {
+		return strings.Compare(a.Listen, b.Listen)
+	})
+
+	for _, l := range ls {
+		v.Tunnels = append(v.Tunnels, TunnelView{Listen: l.Listen, Upstream: l.Upstream, Target: l.Target})
+	}
 }
 
 // decodeDraft decodes the draft's config, rejecting unknown fields.

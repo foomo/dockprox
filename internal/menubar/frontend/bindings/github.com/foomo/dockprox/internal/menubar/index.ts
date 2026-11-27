@@ -13,7 +13,10 @@ export {
     AppliedItem,
     CostItem,
     Draft,
+    ForwardView,
     Preview,
     SaveResult,
-    StatusView
+    StatusView,
+    TunnelView,
+    UpstreamView
 } from "./models.js";
