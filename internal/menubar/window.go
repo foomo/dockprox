@@ -42,6 +42,14 @@ func NewWindow(app *application.App) *Window {
 		MinHeight: 420,
 		Hidden:    true,
 		URL:       "/",
+		// A native settings window: the title bar is hidden and the traffic
+		// lights sit over a translucent sidebar. The page leaves the
+		// sidebar transparent and marks its top bar draggable.
+		BackgroundType: application.BackgroundTypeTranslucent,
+		Mac: application.MacWindow{
+			Backdrop: application.MacBackdropTranslucent,
+			TitleBar: application.MacTitleBarHiddenInset,
+		},
 	})
 
 	w.win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

@@ -15,7 +15,7 @@ const emit = defineEmits<{ act: [] }>();
     </div>
     <span class="conn-state">
       <span v-if="row.alert" class="alert" role="img" aria-label="Failed">⚠︎</span>
-      <span v-else-if="row.ok" role="img" aria-label="OK">✓</span>
+      <span v-else-if="row.ok" class="ok-glyph" role="img" aria-label="OK">✓</span>
       {{ row.state }}
     </span>
     <button v-if="row.action" type="button" :class="{ primary: row.action.kind === 'reviewHostKey' }" :disabled="pending" @click="emit('act')">

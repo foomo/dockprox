@@ -68,7 +68,7 @@ describe("UpstreamsPage", () => {
     const w = mount(UpstreamsPage, { props: { root, cfg, errors: [], renames: {}, fileNames: [] } });
 
     const opts = w.find('[data-upstream="a"] [data-field="via"] select').findAll("option").map((o) => o.text());
-    expect(opts).toEqual(["—", "b", "c"]);
+    expect(opts).toEqual(["None", "b", "c"]);
   });
 
   test("errors land on their fields", () => {
@@ -101,7 +101,7 @@ describe("SchemaForm", () => {
     expect(cfg).toEqual({ version: 1 });
 
     const level = w.find('[data-field="logLevel"] select');
-    expect(level.findAll("option")[0].text()).toBe("default (info)");
+    expect(level.findAll("option")[0].text()).toBe("Default (info)");
   });
 });
 

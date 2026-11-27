@@ -440,7 +440,7 @@ func (t *Tray) rebuildMenu() {
 	settings.Add(checkGlyph(autoconnect) + " Autoconnect").OnClick(func(_ *application.Context) {
 		t.runBusy("toggle autoconnect", func() error {
 			on := !autoconnect
-			if err := SaveSettings(SettingsPath(), Settings{Autoconnect: &on}); err != nil {
+			if err := UpdateSettings(SettingsPath(), func(s *Settings) { s.Autoconnect = &on }); err != nil {
 				return err
 			}
 

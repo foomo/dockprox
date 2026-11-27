@@ -48,7 +48,7 @@ function remove(name: string): void {
     <div v-for="name in names" :key="name" class="card" :data-upstream="name">
       <slot name="head" :upstream="name" />
       <div class="row">
-        <label>name
+        <label>Name
           <input
             type="text"
             class="name"
@@ -57,7 +57,7 @@ function remove(name: string): void {
             @change="rename(name, ($event.target as HTMLInputElement).value)"
           >
         </label>
-        <label>type
+        <label>Type
           <select class="type" :value="cfg.upstreams[name].type ?? ''" @change="setType(name, ($event.target as HTMLSelectElement).value)">
             <option v-for="t in types" :key="t" :value="t">{{ t }}</option>
           </select>

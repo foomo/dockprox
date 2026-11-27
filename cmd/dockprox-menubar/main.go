@@ -79,6 +79,7 @@ func run(cfgPath string) error {
 	}
 
 	ctrl.SetAutoconnect(settings.AutoconnectOn())
+	menubar.ApplyAppearance(settings.AppearanceMode())
 
 	// Watch the config file whether or not Start succeeds, so fixing a bad
 	// file applies it. The watcher hashes the file before Start reads it: a
@@ -102,7 +103,8 @@ func run(cfgPath string) error {
 			ActivationPolicy: application.ActivationPolicyAccessory,
 		},
 		Services: menubar.Services(cfgSvc, logSvc, menubar.NewControlService(ctrl),
-			menubar.NewCheckService(ctrl, cfgPath, emitter)),
+			menubar.NewCheckService(ctrl, cfgPath, emitter),
+			menubar.NewAppService(menubar.SettingsPath(), menubar.ApplyAppearance)),
 		Assets: application.AssetOptions{Handler: menubar.AssetHandler()},
 	})
 

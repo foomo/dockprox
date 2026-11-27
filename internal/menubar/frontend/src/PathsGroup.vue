@@ -16,6 +16,7 @@ const rows = computed(() => pathRows(props.paths, failed.value));
 <template>
   <div class="group-head">
     <h2>Where traffic goes</h2>
+    <span class="caption" />
     <button type="button" class="link" @click="emit('navigate', 'routes')">Open Routes</button>
   </div>
   <section class="group">

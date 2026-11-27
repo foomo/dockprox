@@ -13,6 +13,7 @@ import SettingsPage from "./SettingsPage.vue";
 import Sidebar from "./Sidebar.vue";
 import RoutesPage from "./RoutesPage.vue";
 import type { Schema } from "./schema";
+import { stabilizer } from "./stable";
 import { type Section, sections } from "./status";
 import { useDraft } from "./useDraft";
 import { useWake } from "./useWake";
@@ -21,12 +22,18 @@ const section = ref<Section>("overview");
 const root = ref<Schema | null>(null);
 const schemaError = ref("");
 const status = ref<StatusView | null>(null);
+const setStatus = stabilizer<StatusView>((v) => {
+  status.value = v;
+});
+const scrolled = ref(false);
 const d = useDraft();
 provide("draft", d);
 provide("checking", useWake(status));
 
 async function navigate(s: Section, anchor?: string): Promise<void> {
   section.value = s;
+  scrolled.value = false;
+  document.querySelector("main")?.scrollTo({ top: 0 });
   if (!anchor) return;
   await nextTick();
   const el = document.getElementById(anchor);
@@ -38,11 +45,11 @@ let off: (() => void) | undefined;
 
 onMounted(async () => {
   off = Events.On("status", (ev) => {
-    status.value = ev.data as StatusView;
+    setStatus(ev.data as StatusView);
   });
 
   try {
-    status.value = await ConfigService.Status();
+    setStatus(await ConfigService.Status());
   } catch {
     // The next status event fills it in.
   }
@@ -62,12 +69,15 @@ onUnmounted(() => off?.());
     <Sidebar :status="status" :section="section" @select="navigate" />
 
     <div class="content">
-      <div v-if="section !== 'overview' || d.dirty.value" class="toolbar">
-        <span v-if="d.dirty.value" class="muted">Unsaved changes</span>
+      <header class="toolbar" :class="{ scrolled }">
+        <span class="title">{{ sections.find((s) => s.id === section)?.label }}</span>
         <span class="spacer" />
-        <button type="button" :disabled="!d.dirty.value" @click="d.load">Revert</button>
-        <button type="button" class="primary" :disabled="!d.dirty.value || d.waiting.value" @click="d.preview">Save…</button>
-      </div>
+        <template v-if="section !== 'overview' || d.dirty.value">
+          <span v-if="d.dirty.value" class="muted">Unsaved changes</span>
+          <button type="button" :disabled="!d.dirty.value" @click="d.load">Revert</button>
+          <button type="button" class="primary" :disabled="!d.dirty.value || d.waiting.value" @click="d.preview">Save…</button>
+        </template>
+      </header>
 
       <div class="banners">
         <div v-if="d.banner.value" class="banner" @click="d.banner.value = ''">{{ d.banner.value }}</div>
@@ -89,8 +99,7 @@ onUnmounted(() => off?.());
         <p v-for="e in d.errors.value.filter((x) => x.path === '')" :key="e.message" class="banner error">{{ e.message }}</p>
       </div>
 
-      <main>
-        <h1>{{ sections.find((s) => s.id === section)?.label }}</h1>
+      <main @scroll="scrolled = ($event.target as HTMLElement).scrollTop > 0">
         <OverviewPage v-if="section === 'overview'" :status="status" @navigate="navigate" />
         <template v-else-if="root">
           <RoutesPage v-if="section === 'routes'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" @navigate="navigate" />

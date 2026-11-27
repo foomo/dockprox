@@ -70,3 +70,23 @@ export function switchType(root: Schema, upstream: Record<string, unknown>, type
 
   return out;
 }
+
+// acronyms are written in capitals in labels.
+const acronyms = new Set(["dns", "url", "tls", "ca", "ssh", "id", "tcp", "http", "socks5"]);
+
+// labelOf turns a config key into a label: "keyFilePassphrase" reads
+// "Key file passphrase", "caFile" reads "CA file".
+export function labelOf(key: string): string {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(" ");
+  const out = words.map((w) => (acronyms.has(w) ? w.toUpperCase() : w));
+  const first = out[0] ?? "";
+  out[0] = first === first.toUpperCase() ? first : first.charAt(0).toUpperCase() + first.slice(1);
+  return out.join(" ");
+}
+
+// hintOf turns a schema description into a hint: without the "ssh:"-style
+// type prefix, starting with a capital.
+export function hintOf(description: string): string {
+  const s = description.replace(/^[a-z0-9]+: /, "");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

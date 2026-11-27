@@ -35,12 +35,13 @@ onUnmounted(() => off?.());
 <template>
   <section class="logpage">
     <div class="row">
-      <label>level
+      <label class="inline">Level
         <select :value="level || 'info'" @change="emit('level', ($event.target as HTMLSelectElement).value)">
           <option v-for="l in ['debug', 'info', 'warn', 'error']" :key="l" :value="l">{{ l }}</option>
         </select>
       </label>
-      <label class="check"><input v-model="follow" type="checkbox"> follow</label>
+      <span class="spacer" />
+      <label class="inline">Follow <input v-model="follow" class="switch" type="checkbox" role="switch"></label>
     </div>
     <div ref="view" class="scroll">
       <LogView :lines="lines" />

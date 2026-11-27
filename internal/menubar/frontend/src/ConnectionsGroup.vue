@@ -29,10 +29,10 @@ const rows = computed(() => {
 <template>
   <div class="group-head">
     <h2>Connections</h2>
+    <span class="caption">{{ status.fromFile ? "From the config file; live state appears when dockprox runs." : "" }}</span>
     <button type="button" class="link" @click="emit('navigate', 'connections')">Open Connections</button>
   </div>
   <section class="group">
-    <div v-if="status.fromFile" class="group-row muted">Shown from the config file. Live state appears when dockprox runs.</div>
     <ConnRowView
       v-for="r in rows.shown"
       :key="r.name"

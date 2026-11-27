@@ -3,7 +3,7 @@
 // the draft at path. It renders every value as text (no v-html).
 import { computed } from "vue";
 import { type Config, type FieldError, type Path, errorsAt, getPath, setPath } from "./draft";
-import { type Schema, fields } from "./schema";
+import { type Schema, fields, hintOf, labelOf } from "./schema";
 
 const props = defineProps<{
   root: Schema;
@@ -64,7 +64,7 @@ function placeholder(p: Schema): string {
   <div class="form">
     <div v-for="[name, p] in rows" :key="name" class="field" :data-field="name">
       <fieldset v-if="p.type === 'object'">
-        <legend>{{ name }}</legend>
+        <legend>{{ labelOf(name) }}</legend>
         <SchemaForm
           :root="root"
           :schema="p"
@@ -76,66 +76,74 @@ function placeholder(p: Schema): string {
       </fieldset>
 
       <template v-else>
-        <label v-if="p.type === 'boolean'" class="check">
-          <input type="checkbox" :checked="!!value(name)" @change="set(name, ($event.target as HTMLInputElement).checked)">
-          {{ name }}
-        </label>
-
-        <template v-else>
-          <label :for="pathKey(name)">{{ name }}</label>
-
-          <select
-            v-if="p['x-ref'] === 'upstreams'"
-            :id="pathKey(name)"
-            :value="value(name) ?? ''"
-            @change="set(name, ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">—</option>
-            <option v-for="u in upstreamNames" :key="u" :value="u">{{ u }}</option>
-            <option v-if="value(name) && !upstreamNames.includes(value(name))" :value="value(name)">{{ value(name) }} (unknown)</option>
-          </select>
-
-          <select
-            v-else-if="p.enum"
-            :id="pathKey(name)"
-            :value="value(name) ?? ''"
-            @change="set(name, ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">{{ p.default === undefined ? "—" : `default (${p.default})` }}</option>
-            <option v-for="e in p.enum" :key="String(e)" :value="e">{{ e }}</option>
-          </select>
-
-          <input
-            v-else-if="p.type === 'integer'"
-            :id="pathKey(name)"
-            type="number"
-            :value="value(name) ?? ''"
-            :placeholder="placeholder(p)"
-            @input="setInt(name, ($event.target as HTMLInputElement).value)"
-          >
-
-          <div v-else-if="p.type === 'array'" :id="pathKey(name)" class="list">
-            <div v-for="(item, i) in value(name) ?? []" :key="i" class="item">
-              <input type="text" :value="item" @input="setItem(name, i, ($event.target as HTMLInputElement).value)">
-              <button type="button" title="Remove" @click="removeItem(name, i)">−</button>
-            </div>
-            <button type="button" @click="addItem(name)">Add</button>
+        <div class="field-row">
+          <div class="field-text">
+            <label :for="pathKey(name)">{{ labelOf(name) }}</label>
+            <p v-if="p['x-secret']" class="hint">A value or a secret reference (op://…, keychain://…); saved as written.</p>
+            <p v-else-if="p.description" class="hint">{{ hintOf(p.description) }}</p>
           </div>
 
-          <input
-            v-else
-            :id="pathKey(name)"
-            type="text"
-            :value="value(name) ?? ''"
-            :placeholder="placeholder(p)"
-            autocomplete="off"
-            spellcheck="false"
-            @input="set(name, ($event.target as HTMLInputElement).value)"
-          >
-        </template>
+          <div class="field-control">
+            <input
+              v-if="p.type === 'boolean'"
+              :id="pathKey(name)"
+              class="switch"
+              type="checkbox"
+              role="switch"
+              :checked="!!value(name)"
+              @change="set(name, ($event.target as HTMLInputElement).checked)"
+            >
 
-        <p v-if="p['x-secret']" class="hint">May be a secret reference; it is saved as written, never resolved here.</p>
-        <p v-else-if="p.description" class="hint">{{ p.description }}</p>
+            <select
+              v-else-if="p['x-ref'] === 'upstreams'"
+              :id="pathKey(name)"
+              :value="value(name) ?? ''"
+              @change="set(name, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">None</option>
+              <option v-for="u in upstreamNames" :key="u" :value="u">{{ u }}</option>
+              <option v-if="value(name) && !upstreamNames.includes(value(name))" :value="value(name)">{{ value(name) }} (unknown)</option>
+            </select>
+
+            <select
+              v-else-if="p.enum"
+              :id="pathKey(name)"
+              :value="value(name) ?? ''"
+              @change="set(name, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">{{ p.default === undefined ? "None" : `Default (${p.default})` }}</option>
+              <option v-for="e in p.enum" :key="String(e)" :value="e">{{ e }}</option>
+            </select>
+
+            <input
+              v-else-if="p.type === 'integer'"
+              :id="pathKey(name)"
+              type="number"
+              :value="value(name) ?? ''"
+              :placeholder="placeholder(p)"
+              @input="setInt(name, ($event.target as HTMLInputElement).value)"
+            >
+
+            <div v-else-if="p.type === 'array'" :id="pathKey(name)" class="list">
+              <div v-for="(item, i) in value(name) ?? []" :key="i" class="item">
+                <input type="text" :value="item" @input="setItem(name, i, ($event.target as HTMLInputElement).value)">
+                <button type="button" class="icon" title="Remove" :aria-label="`Remove ${item}`" @click="removeItem(name, i)">−</button>
+              </div>
+              <button type="button" @click="addItem(name)">Add</button>
+            </div>
+
+            <input
+              v-else
+              :id="pathKey(name)"
+              type="text"
+              :value="value(name) ?? ''"
+              :placeholder="placeholder(p)"
+              autocomplete="off"
+              spellcheck="false"
+              @input="set(name, ($event.target as HTMLInputElement).value)"
+            >
+          </div>
+        </div>
         <p v-for="msg in errorsAt(errors, at(name))" :key="msg" class="error">{{ msg }}</p>
       </template>
     </div>

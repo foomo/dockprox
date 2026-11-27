@@ -6,6 +6,7 @@ import { Events } from "@wailsio/runtime";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { PathView, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import CheckHost from "./CheckHost.vue";
+import Icon from "./Icon.vue";
 import ConnectTools from "./ConnectTools.vue";
 import ConnectionsGroup from "./ConnectionsGroup.vue";
 import PathsGroup from "./PathsGroup.vue";
@@ -38,7 +39,8 @@ onMounted(() => {
   off = Events.On("config:changed", () => void loadPaths());
 });
 onUnmounted(() => off?.());
-const busy = ref(false);
+// busy is the Start or Stop in flight; its button shows the progress.
+const busy = ref<Action | null>(null);
 // failed is an error a call returned; the status row covers most.
 const failed = ref("");
 
@@ -52,7 +54,7 @@ async function run(a: Action): Promise<void> {
     return;
   }
 
-  busy.value = true;
+  busy.value = a;
   failed.value = "";
   try {
     await (a === "start" ? ControlService.Start() : ControlService.Stop());
@@ -60,7 +62,7 @@ async function run(a: Action): Promise<void> {
     // A failed Start shows in the status row with its reason.
     if (a === "stop") failed.value = String(e);
   } finally {
-    busy.value = false;
+    busy.value = null;
   }
 }
 </script>
@@ -68,9 +70,10 @@ async function run(a: Action): Promise<void> {
 <template>
   <section v-if="row" class="group" aria-label="Status">
     <div class="group-row status-row">
+      <div class="symbol" :class="status?.state" aria-hidden="true"><Icon name="power" /></div>
       <div class="grow">
         <div class="row-title">{{ row.title }}</div>
-        <div v-if="row.detail" class="row-detail">{{ row.detail }}</div>
+        <div class="row-detail">{{ row.detail }}</div>
         <div v-if="row.raw" class="row-raw">{{ row.raw }}</div>
         <div v-if="failed" class="row-raw">{{ failed }}</div>
       </div>
@@ -79,12 +82,13 @@ async function run(a: Action): Promise<void> {
           v-for="(a, i) in row.actions"
           :key="a"
           type="button"
-          :class="{ primary: i === 0 }"
-          :disabled="busy || !!row.disabled"
+          :class="{ primary: i === 0, wide: a === 'start' || a === 'stop' }"
+          :disabled="!!busy || !!row.disabled"
           :title="row.disabled"
           @click="run(a)"
         >
-          {{ actionLabel(status, a) }}
+          <template v-if="busy === a"><span class="spinner" aria-hidden="true" />{{ a === "stop" ? "Stopping…" : "Starting…" }}</template>
+          <template v-else>{{ actionLabel(status, a) }}</template>
         </button>
       </div>
     </div>

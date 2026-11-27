@@ -266,7 +266,7 @@ defineExpose({ focus: focusField });
       <div v-if="outcome" class="group-row result" :class="outcome.tone" aria-live="polite">
         <div class="grow">
           <div class="row-title">
-            <span v-if="outcome.tone === 'ok'" role="img" aria-label="Reachable">✓</span>
+            <span v-if="outcome.tone === 'ok'" class="ok-glyph" role="img" aria-label="Reachable">✓</span>
             <span v-else-if="outcome.tone === 'fail'" class="alert" role="img" aria-label="Failed">⚠︎</span>
             {{ outcome.message }}
           </div>
