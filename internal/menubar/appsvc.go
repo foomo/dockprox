@@ -31,8 +31,11 @@ type AppHooks struct {
 	ConfigPath string
 	// LaunchChrome opens the isolated Chrome that uses the proxy.
 	LaunchChrome func(ctx context.Context) error
-	// OpenPrivacySettings opens System Settings → Privacy & Security.
+	// OpenPrivacySettings opens System Settings → Privacy & Security →
+	// Full Disk Access.
 	OpenPrivacySettings func() error
+	// FullDiskAccess reports whether the app has Full Disk Access.
+	FullDiskAccess func() bool
 }
 
 // autoconnecter is the part of ProxyController an AppService uses.
@@ -51,6 +54,9 @@ type AppPrefs struct {
 	SudoersPath  string `json:"sudoersPath"`
 	// SudoersInstalled is set when the sudoers drop-in exists.
 	SudoersInstalled bool `json:"sudoersInstalled"`
+	// FullDiskAccess is set when macOS grants the app Full Disk Access,
+	// which lets it read 1Password's data (op://, the SSH agent).
+	FullDiskAccess bool `json:"fullDiskAccess"`
 }
 
 // AppService is the window's access to the app's own preferences, which
@@ -81,6 +87,10 @@ func (s *AppService) Prefs() (AppPrefs, error) {
 	if s.hooks.SudoersPath != "" {
 		_, statErr := os.Stat(s.hooks.SudoersPath)
 		p.SudoersInstalled = statErr == nil
+	}
+
+	if s.hooks.FullDiskAccess != nil {
+		p.FullDiskAccess = s.hooks.FullDiskAccess()
 	}
 
 	if s.hooks.LoginItem != nil {

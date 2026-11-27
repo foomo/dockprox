@@ -11,6 +11,9 @@ const EventWake = "system:wake"
 // EventCheckHost asks the window to focus Check a host.
 const EventCheckHost = "window:check"
 
+// EventNavigate asks the window to open a section, such as "connections".
+const EventNavigate = "window:navigate"
+
 // emitter sends an event to the window.
 type emitter interface {
 	Emit(name string, data ...any)

@@ -1,28 +1,36 @@
 // useConnActions runs a connection or local port row's action, including
-// the host-key review of a connection that failed on its host key.
+// the host-key review of a connection that failed on its host key and the
+// failure sheet of any other failure. retry is the action Try again runs:
+// connect for connections, start for local ports.
 import { inject, ref, watch } from "vue";
-import { ConfigService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { AppService, ConfigService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { HostKeyView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
-import type { ConnAction } from "./connections";
+import { installCommand } from "./check";
+import { type ConnAction, type ConnRow, type FailureView, callFailureView } from "./connections";
 import type { Draft } from "./useDraft";
 
 export type HostKeyReview = { upstream: string; hostKey: HostKeyView; changed: boolean; busy: boolean };
 
-export function useConnActions() {
+export type FailureSheet = { name: string; view: FailureView; busy: boolean; copied: boolean };
+
+export function useConnActions(retry: ConnAction = "connect") {
   const d = inject<Draft>("draft");
   const pending = ref<Record<string, boolean>>({});
-  const failed = ref("");
   const sheet = ref<HostKeyReview | null>(null);
+  const failure = ref<FailureSheet | null>(null);
 
-  async function call(name: string, fn: () => Promise<void>): Promise<void> {
+  function showFailure(name: string, view: FailureView): void {
+    failure.value = { name, view, busy: false, copied: false };
+  }
+
+  async function call(name: string, kind: ConnAction, fn: () => Promise<void>): Promise<void> {
     // The first press switches the row; a second is a no-op.
     if (pending.value[name]) return;
     pending.value[name] = true;
-    failed.value = "";
     try {
       await fn();
     } catch (e) {
-      failed.value = String(e);
+      showFailure(name, callFailureView(name, kind, String(e)));
     } finally {
       pending.value[name] = false;
     }
@@ -31,16 +39,53 @@ export function useConnActions() {
   function act(name: string, kind: ConnAction, hostKey?: HostKeyView, changed = false): Promise<void> {
     switch (kind) {
       case "connect":
-        return call(name, () => ControlService.ConnectUpstream(name));
+        return call(name, kind, () => ControlService.ConnectUpstream(name));
       case "disconnect":
-        return call(name, () => ControlService.DisconnectUpstream(name));
+        return call(name, kind, () => ControlService.DisconnectUpstream(name));
       case "start":
-        return call(name, () => ControlService.StartTunnel(name));
+        return call(name, kind, () => ControlService.StartTunnel(name));
       case "stop":
-        return call(name, () => ControlService.StopTunnel(name));
+        return call(name, kind, () => ControlService.StopTunnel(name));
       case "reviewHostKey":
         if (hostKey) sheet.value = { upstream: name, hostKey, changed, busy: false };
         return Promise.resolve();
+      case "fix":
+        return Promise.resolve();
+    }
+  }
+
+  // details opens a failed row's failure sheet.
+  function details(row: ConnRow): void {
+    if (row.failure) showFailure(row.name, row.failure);
+  }
+
+  // fix runs the failure sheet's primary button.
+  async function fix(): Promise<void> {
+    const f = failure.value;
+    if (!f) return;
+    switch (f.view.fix.kind) {
+      case "openPrivacy":
+        failure.value = null;
+        await AppService.OpenPrivacySettings().catch((e) => showFailure(f.name, { ...f.view, message: String(e) }));
+        return;
+      case "copyInstall":
+        await navigator.clipboard?.writeText(installCommand);
+        f.copied = true;
+        return;
+      case "installSudoers":
+        f.busy = true;
+        try {
+          await AppService.InstallSudoers();
+        } catch (e) {
+          f.busy = false;
+          f.view = { ...f.view, message: String(e) };
+          return;
+        }
+        failure.value = null;
+        return act(f.name, retry);
+      case "retry":
+        failure.value = null;
+        return act(f.name, retry);
     }
   }
 
@@ -70,5 +115,5 @@ export function useConnActions() {
     await ConfigService.OpenConfigFile();
   }
 
-  return { pending, failed, sheet, act, trust, openConfig };
+  return { pending, sheet, failure, act, details, fix, trust, openConfig };
 }

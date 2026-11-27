@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Sidebar holds the status card, shown on every page, and the sections.
+// Sidebar holds the status card, shown on every page, the sections and,
+// at the bottom, the version and the Settings cog.
 import { computed } from "vue";
 import Icon from "./Icon.vue";
 import { type Section, type Status, card, sections } from "./status";
@@ -13,6 +14,8 @@ const tints: Record<Section, string> = {
   routes: "var(--green)",
   connections: "var(--orange)",
   ports: "var(--purple)",
+  chrome: "var(--teal)",
+  logs: "var(--indigo)",
   settings: "var(--gray)",
 };
 </script>
@@ -31,18 +34,31 @@ const tints: Record<Section, string> = {
       </div>
     </div>
     <nav aria-label="Sections">
-      <button
-        v-for="s in sections"
-        :key="s.id"
-        type="button"
-        class="nav-item"
-        :aria-current="section === s.id ? 'page' : undefined"
-        @click="emit('select', s.id)"
-      >
-        <span class="nav-icon" :style="{ background: tints[s.id] }"><Icon :name="s.id" /></span>
-        {{ s.label }}
-      </button>
+      <template v-for="s in sections.filter((x) => x.id !== 'settings')" :key="s.id">
+        <hr v-if="s.id === 'routes' || s.id === 'chrome'" class="nav-sep">
+        <button
+          type="button"
+          class="nav-item"
+          :aria-current="section === s.id ? 'page' : undefined"
+          @click="emit('select', s.id)"
+        >
+          <span class="nav-icon" :style="{ background: tints[s.id] }"><Icon :name="s.id" /></span>
+          {{ s.label }}
+        </button>
+      </template>
     </nav>
-    <div v-if="version" class="version selectable">Version {{ version }}</div>
+    <div class="sidebar-foot">
+      <span class="version selectable">{{ version }}</span>
+      <button
+        type="button"
+        class="cog"
+        title="Settings"
+        aria-label="Settings"
+        :aria-current="section === 'settings' ? 'page' : undefined"
+        @click="emit('select', 'settings')"
+      >
+        <Icon name="settings" />
+      </button>
+    </div>
   </aside>
 </template>

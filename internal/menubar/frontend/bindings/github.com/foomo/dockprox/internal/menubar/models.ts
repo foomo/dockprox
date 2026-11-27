@@ -28,6 +28,12 @@ export class AppPrefs {
      */
     "sudoersInstalled": boolean;
 
+    /**
+     * FullDiskAccess is set when macOS grants the app Full Disk Access,
+     * which lets it read 1Password's data (op://, the SSH agent).
+     */
+    "fullDiskAccess": boolean;
+
     /** Creates a new AppPrefs instance. */
     constructor($$source: Partial<AppPrefs> = {}) {
         if (!("version" in $$source)) {
@@ -50,6 +56,9 @@ export class AppPrefs {
         }
         if (!("sudoersInstalled" in $$source)) {
             this["sudoersInstalled"] = false;
+        }
+        if (!("fullDiskAccess" in $$source)) {
+            this["fullDiskAccess"] = false;
         }
 
         Object.assign(this, $$source);

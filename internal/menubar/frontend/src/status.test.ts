@@ -98,7 +98,7 @@ describe("statusRow", () => {
       {
         title: "Dockprox couldn't start",
         detail:
-          "macOS keeps Dockprox from 1Password's data. Allow it in System Settings → Privacy & Security → Dockprox. If it is allowed, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
+          "macOS keeps Dockprox from 1Password's data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it. If it has access, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
         raw: "upstream \"vpn\": password: secret op://work/vpn/password: could not read secret 'op://work/vpn/password': error initializing client: You are not currently signed in. Please run `op signin --help` for instructions: exit status 1",
         actions: ["openPrivacy", "start", "showLog"],
       },

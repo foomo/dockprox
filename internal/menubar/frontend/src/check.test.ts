@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type CheckStatus, type Route, knownHostsRemoveCommand, progressLabel, resultView, routeView } from "./check";
-import { cap, forwardRow, pathRows, proxyRow, tunnelRow, upstreamRow } from "./connections";
+import { callFailureView, cap, failureView, forwardRow, pathRows, proxyRow, tunnelRow, upstreamRow } from "./connections";
 
 const target = { host: "myregistry.azurecr.io", port: 443, defaultPort: true };
 const viaBastion: Route = {
@@ -135,13 +135,13 @@ describe("resultView", () => {
     [
       "appDataBlocked",
       { detail: "identityAgent: stat /Users/me/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock: operation not permitted" },
-      "macOS keeps Dockprox from 1Password's data. Allow it in System Settings → Privacy & Security → Dockprox.",
+      "macOS keeps Dockprox from 1Password's data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it.",
       ["openPrivacy", "testAgain"],
     ],
     [
       "appDataBlocked",
       { detail: "password: secret op://Employee/x/password: … You are not currently signed in. …" },
-      "macOS keeps Dockprox from 1Password's data. Allow it in System Settings → Privacy & Security → Dockprox. If it is allowed, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
+      "macOS keeps Dockprox from 1Password's data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it. If it has access, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
       ["openPrivacy", "testAgain"],
     ],
     ["secret", { detail: "password: secret op://work/vpn/password: exit status 1" }, "Dockprox couldn't read op://work/vpn/password. Is 1Password unlocked?", ["openConnections", "testAgain"]],
@@ -180,10 +180,11 @@ describe("upstreamRow", () => {
     ["connected", { state: "connected" }, false, "Connected", "Disconnect", false],
     ["connecting", { state: "connecting" }, false, "Connecting…", "Cancel", false],
     ["approval", { state: "awaiting approval" }, false, "Waiting for approval…", "Cancel", false],
-    ["failed", { state: "disconnected", failure: { kind: "authRefused", detail: "" } }, false, "Login refused", "Try again", true],
+    ["failed", { state: "disconnected", failure: { kind: "authRefused", detail: "" } }, false, "Login refused", "Fix…", true],
     ["host key", { state: "disconnected", failure: { kind: "hostKeyUnknown", detail: "" } }, false, "Host key not trusted", "Review host key", true],
-    ["secret", { state: "disconnected", failure: { kind: "secret", detail: "" } }, false, "Couldn't read secret", "Try again", true],
-    ["app data", { state: "disconnected", failure: { kind: "appDataBlocked", detail: "" } }, false, "Blocked by macOS", "Try again", true],
+    ["secret", { state: "disconnected", failure: { kind: "secret", detail: "" } }, false, "Couldn't read secret", "Fix…", true],
+    ["app data", { state: "disconnected", failure: { kind: "appDataBlocked", detail: "" } }, false, "Blocked by macOS", "Fix…", true],
+    ["timeout", { state: "disconnected", failure: { kind: "timeout", detail: "" } }, false, "Timed out", "Try again", true],
     ["closed", { state: "disconnected" }, false, "Disconnected", "Connect", false],
     ["never connected", { state: "unknown" }, false, "Connects when needed", "Connect", false],
   ])("%s", (_, extra, fromFile, state, action, alert) => {
@@ -208,10 +209,21 @@ describe("upstreamRow", () => {
     expect(upstreamRow({ ...u, state: "connecting" }, true, false, true).state).toBe("Connecting…");
   });
 
-  test("a failure macOS causes says where to allow it", () => {
-    const row = upstreamRow({ ...u, state: "disconnected", failure: { kind: "appDataBlocked", detail: "secret op://v/i/f: not currently signed in" } }, true, false);
-    expect(row.hint).toStartWith("macOS keeps Dockprox from 1Password's data.");
-    expect(upstreamRow({ ...u, state: "disconnected", failure: { kind: "authRefused", detail: "" } }, true, false).hint).toBeUndefined();
+  test("a failure macOS causes opens Full Disk Access", () => {
+    const detail = "secret op://v/i/f: not currently signed in";
+    const row = upstreamRow({ ...u, state: "disconnected", failure: { kind: "appDataBlocked", detail } }, true, false);
+    expect(row.failure).toEqual({
+      title: "Couldn't connect bastion",
+      message: "macOS keeps Dockprox from 1Password's data, so a secret can't be read.",
+      steps: ["Give Dockprox Full Disk Access.", "Quit and reopen Dockprox."],
+      note: "Still failing? Turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
+      detail,
+      fix: { kind: "openPrivacy", label: "Open Full Disk Access" },
+    });
+  });
+
+  test("a host key failure has no failure sheet", () => {
+    expect(upstreamRow({ ...u, state: "disconnected", failure: { kind: "hostKeyUnknown", detail: "" } }, true, false).failure).toBeUndefined();
   });
 
   test("off without autoconnect", () => {
@@ -278,7 +290,7 @@ describe("tunnelRow", () => {
     ["from file", {}, true, "—", undefined, false],
     ["listening", { state: "listening", addr: "127.0.0.1:1080" }, false, "Listening on 127.0.0.1:1080", "Stop", false],
     ["held", { held: true, upstream: "bastion" }, false, "Stopped by you", "Start", false],
-    ["in use", { error: "listen tcp 127.0.0.1:1080: bind: address already in use" }, false, "Address in use", "Try again", true],
+    ["in use", { error: "listen tcp 127.0.0.1:1080: bind: address already in use" }, false, "Address in use", "Fix…", true],
     ["other bind error", { error: "permission denied" }, false, "Couldn't listen", "Try again", true],
     ["waits", { upstream: "bastion" }, false, "Waits for bastion", "Connect bastion", false],
     ["stopped", {}, false, "Stopped", "Start", false],
@@ -305,5 +317,26 @@ describe("knownHostsRemoveCommand", () => {
     [{ host: "jump.example.net", port: 22 }, null],
   ])("%j", (hk, want) => {
     expect(knownHostsRemoveCommand(hk as never)).toBe(want);
+  });
+});
+
+describe("failureView", () => {
+  test.each<[string, string, string, number, string]>([
+    ["secret", "password: secret op://work/vpn/password: exit status 1", "Dockprox couldn't read op://work/vpn/password.", 2, "retry"],
+    ["tunNeedsSudo", "", "vpn runs in tun mode, which needs the sudoers file.", 1, "installSudoers"],
+    ["vpnToolMissing", "", "openconnect is not installed.", 1, "copyInstall"],
+    ["timeout", "dial: i/o timeout", "vpn did not answer in time.", 0, "retry"],
+    ["other", "boom\nmore", "boom", 0, "retry"],
+  ])("%s", (kind, detail, message, steps, fix) => {
+    const v = failureView("vpn", { kind, detail });
+    expect(v.title).toBe("Couldn't connect vpn");
+    expect(v.message).toBe(message);
+    expect(v.steps).toHaveLength(steps);
+    expect(v.fix.kind).toBe(fix as never);
+  });
+
+  test("a failed call names the action", () => {
+    expect(callFailureView("db", "start", "listen: denied\nstack").title).toBe("Couldn't start db");
+    expect(callFailureView("db", "start", "listen: denied\nstack").message).toBe("listen: denied");
   });
 });

@@ -40,6 +40,7 @@ func newAppSvc(t *testing.T) (*menubar.AppService, string, *fakeAuto, *[]string)
 			return os.WriteFile(sudoers, nil, 0o600)
 		},
 		OpenPrivacySettings: func() error { calls = append(calls, "privacy"); return nil },
+		FullDiskAccess:      func() bool { return true },
 	})
 
 	return svc, path, auto, &calls
@@ -55,6 +56,7 @@ func TestAppService_Prefs(t *testing.T) {
 	assert.True(t, p.Autoconnect)
 	assert.False(t, p.StartAtLogin)
 	assert.False(t, p.SudoersInstalled)
+	assert.True(t, p.FullDiskAccess)
 
 	require.NoError(t, svc.SetAppearance("dark"))
 	require.Error(t, svc.SetAppearance("purple"))

@@ -73,41 +73,59 @@ The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.do
 |------|--------|
 | **Version** | `🏄‍♂️ v1.x.y`. Opens the [releases page](https://github.com/foomo/dockprox/releases). |
 | **Status** | `Status: Running · 127.0.0.1:8888`, `Status: Stopped`, `Status: Starting…` or `Status: ⚠︎ Couldn't start`; `· ⚠︎ changes not applied` while the running config differs from the file. Greyed out; the window has the details. |
-| *(connection rows)* | While running: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh): connected`. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected or connecting one to disconnect it — see [Upstream connection](#upstream-connection). |
-| **Check a host…** | Opens the window on Overview with the Check a host field focused. |
 | **Open Dockprox…** | Opens the window. |
-| **Restart** | Stops and starts the proxy, rebuilding every connection and listener from the config file. Only while running. |
-| **Quit Dockprox** | Stops the proxy and exits the app. |
+| *(connection rows)* | While running: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh)`; the glyph shows the state: `◉` connected, `⊙` connecting, `☎︎` waiting for an approval, `⚠︎` failed, `○` disconnected. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected or connecting one to disconnect it — see [Upstream connection](#upstream-connection). |
+| **Check a host…** | Opens the window on Overview with the Check a host field focused. |
+| **Launch Chrome** | Opens the [isolated Chrome](#isolated-chrome). Only while running. |
+| **↺ Restart** | Stops and starts the proxy, rebuilding every connection and listener from the config file. Only while running. |
+| **⏏︎ Quit Dockprox** | Stops the proxy and exits the app. |
 
 ```
 ┌──────────────────────────────────────┐
 │ 🏄‍♂️ v1.x.y                            │
 │ Status: Running · 127.0.0.1:8888     │
-├──────────────────────────────────────┤
-│ ◉ bastion (ssh): connected           │
-│ ○ vpn (openconnect): disconnected    │
-├──────────────────────────────────────┤
-│ Check a host…                        │
 │ Open Dockprox…                       │
 ├──────────────────────────────────────┤
-│ Restart                              │
-│ Quit Dockprox                        │
+│ ◉ bastion (ssh)                      │
+│ ○ vpn (openconnect)                  │
+├──────────────────────────────────────┤
+│ Check a host…                        │
+│ Launch Chrome                        │
+├──────────────────────────────────────┤
+│ ↺ Restart                            │
+│ ⏏︎ Quit Dockprox                      │
 └──────────────────────────────────────┘
 ```
 
+Notifications say what the menu shows only as a glyph or not at all:
+
+- a VPN that waits for you to approve the login on your device, or an SSH key request waiting in 1Password (always);
+- Dockprox failing to start, with why (e.g. the port is in use), a config file change that is not applied, and a local
+  port that cannot listen (always, except right after a menu action whose dialog says it);
+- a connection that came up, dropped or failed, and a config file edited outside the app and applied (only while the
+  window is closed).
+
+Clicking one opens the window on what it is about: Connections, Local ports or Overview.
+Notifications need `Dockprox.app` (macOS asks to allow them on the first start); run as a bare binary, there are none.
+
+When a menu action fails (connect, disconnect, Restart, Launch Chrome), a dialog says why, with **Open Dockprox** and,
+when macOS blocks 1Password's data, **Open Full Disk Access**. Cancelling or disconnecting shows none.
+
 ## Window
 
-The window has a sidebar with the status and five sections. Closing it keeps the app running in the menu bar.
+The window has a sidebar with the status, six sections and, at the bottom, the version and a cog that opens Settings. Closing it keeps the app running in the menu bar.
 
 | Section | What it does |
 |---------|--------------|
-| **Overview** | The status with **Start** / **Stop**, and why a start failed with the fix (change the port, install the sudoers file). **Check a host** says which route a host takes as you type, and **Test connection** dials it through the same path the proxy uses, with a plain reason and next step when it fails (an untrusted host key can be reviewed and pinned from there). Below: the connections and where traffic goes. |
+| **Overview** | The status with **Start** / **Stop**, and why a start failed with the fix (change the port, install the sudoers file). **Check a host** says which route a host takes as you type, and **Test connection** dials it through the same path the proxy uses, with a plain reason and next step when it fails (an untrusted host key can be reviewed and pinned from there). Below: the connections and where traffic goes, as a **List** or a **Map**. The map is a graph from your tools through Dockprox, each route (a stack of its hosts) and each hop (outermost `via` first; a connection several routes share is one node) to the internet and the local ports' targets. Edges take the state color of the hop they lead into, connected ones carry moving packets, and failed ones show a break. Drag or scroll to pan, pinch or ⌘-scroll to zoom (or − / + / **Fit**); click a node to trace its paths and open a card with its details and actions (connect, disconnect, Fix…, Edit…). |
 | **Routes** | Add a route at the top; routes grouped by path, collapsed until opened. A host that an earlier rule always matches first is marked "Never applies". **Order** lists the rules in file order to move them; the first match wins. |
-| **Connections** | Each upstream with its live state, connect / disconnect, and the host-key review; open one to edit it. **Add connection** adds a new one on top. |
+| **Connections** | Each upstream with its live state, connect / disconnect, and the host-key review; open one to edit it. A failed one shows its cause; click it, or **Fix…**, for a sheet with the reason, the steps, the fix and the raw error (**Show error**, **Copy error**). **Add connection** adds a new one on top. |
 | **Local ports** | Each SOCKS5 or TCP listener with its state and start / stop; open one to edit it. A listener whose address is taken shows **Address in use** with **Try again**; the proxy and the other listeners run. |
-| **Settings** | Appearance (System / Light / Dark), **Connect automatically** (autoconnect), **Start at login**, the config file (show in Finder, open in editor), the general fields, Chrome with **Open Chrome**, the tun-mode sudoers file (install, show in Finder) and the live log with **Show log file in Finder**. |
+| **Chrome** | **Launch Chrome** opens the [isolated Chrome](#isolated-chrome); below, the `chrome` section's fields. |
+| **Logs** | The live log with the log level, **Follow** and **Show in Finder**. |
+| **Settings** | Appearance (System / Light / Dark), **Connect automatically** (autoconnect), **Start at login**, Full Disk Access, the config file (show in Finder, open in editor), the general fields and the tun-mode sudoers file (install, show in Finder). |
 
-Edits on Routes, Connections, Local ports and Settings form one draft; **Save…** writes it to the config file,
+Edits on Routes, Connections, Local ports, Chrome, Logs (the level) and Settings form one draft; **Save…** writes it to the config file,
 keeping its comments and layout, and lists the sessions the change would cut before it does.
 
 Appearance, autoconnect and start at login are app preferences: they are saved in
@@ -129,7 +147,7 @@ does not touch stay up and ask for no new approval:
 | Main `listen` changed                    | The proxy moves to the new address; accepted connections keep working. Point clients at the new address.                                                                       |
 | `logLevel` changed                       | Applies at once.                                                                                                                                                                |
 | `logFile` changed                        | Ignored by the menu bar app — see [Logging](#logging).                                                                                                                          |
-| `chrome` changed                         | Used at the next **Open Chrome**.                                                                                                                                               |
+| `chrome` changed                         | Used at the next **Launch Chrome**.                                                                                                                                             |
 
 After a save from the window, a banner shows what was applied, such as `Applied: rules changed, upstream vpn replaced`.
 
@@ -197,13 +215,17 @@ upstream shows `☎︎`, open the 1Password menu and select **SSH request waitin
 ### 1Password data access
 
 An `identityAgent` socket from 1Password and `op://` secrets both live in 1Password's data, which macOS protects from
-other apps. Allow it under **System Settings → Privacy & Security → Dockprox** ("Data shared by 1Password and affiliate
-apps"). The terminal CLI does not need this, because your terminal app holds that permission. Until it is allowed, the
-connection shows **Blocked by macOS**, and the window offers **Open Privacy & Security**. `op` reports the block as
-"not signed in", which it also does when **1Password → Settings → Developer → Integrate with 1Password CLI** is off.
+other apps. Give Dockprox **Full Disk Access** under **System Settings → Privacy & Security → Full Disk Access**, then
+quit and reopen it. **Settings** shows whether it has access, with **Open System Settings** when it does not. The
+terminal CLI does not need this, because your terminal app holds that permission.
 
-An ad-hoc signed build (`make package.menubar` without `CODESIGN_IDENTITY`) changes its code hash on every build, so
-macOS may ask again after a rebuild.
+The narrower "Data shared by 1Password and affiliate apps" switch under **Privacy & Security → Dockprox** does not work
+for Dockprox's ad-hoc signature: macOS turns it off again on the next read. Until Dockprox has access, the connection
+shows **Blocked by macOS**, and the window and the menu's alert offer **Open Full Disk Access**. `op` reports the block
+as "not signed in", which it also does when **1Password → Settings → Developer → Integrate with 1Password CLI** is off.
+
+Full Disk Access is tied to the build's code hash too. An ad-hoc signed build (`make package.menubar` without
+`CODESIGN_IDENTITY`) gets a new one on every build, so allow it again after a rebuild.
 
 ## Forward status
 
@@ -224,7 +246,7 @@ proxy and all tunnels together, so N tunnels cannot stack N timeouts.
 
 ## Isolated Chrome
 
-**Settings → Chrome → Open Chrome** launches Chrome against the proxy's listen address without touching your own Chrome
+**Launch Chrome**, in the menu bar menu or on the window's **Chrome** page, launches Chrome against the proxy's listen address without touching your own Chrome
 profile. It needs the proxy running:
 
 ```sh
@@ -265,7 +287,7 @@ returns after every rebuild. Going through `open` hands the launch to LaunchServ
 bundle and no permission is needed.
 :::
 
-Changes to the `chrome` section apply at the next **Open Chrome**; saving the config is enough.
+Changes to the `chrome` section apply at the next **Launch Chrome**; saving the config is enough.
 
 ::: warning Incognito and the profile
 `--incognito` still uses the `--user-data-dir` above, but discards session state on exit — so logins do not persist

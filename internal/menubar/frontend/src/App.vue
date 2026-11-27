@@ -6,8 +6,10 @@ import { Events } from "@wailsio/runtime";
 import { nextTick, onMounted, onUnmounted, provide, ref } from "vue";
 import { AppService, ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
+import ChromePage from "./ChromePage.vue";
 import ConnectionsPage from "./ConnectionsPage.vue";
 import LocalPortsPage from "./LocalPortsPage.vue";
+import LogPage from "./LogPage.vue";
 import OverviewPage from "./OverviewPage.vue";
 import SettingsPage from "./SettingsPage.vue";
 import Sidebar from "./Sidebar.vue";
@@ -54,9 +56,15 @@ onMounted(async () => {
     await nextTick();
     document.querySelector<HTMLInputElement>("input.host-field[aria-label='Host to check']")?.focus();
   });
+  // A clicked notification opens the section it is about.
+  const offNavigate = Events.On("window:navigate", (ev) => {
+    const s = ev.data as Section;
+    if (sections.some((x) => x.id === s)) void navigate(s);
+  });
   off = () => {
     offStatus();
     offCheck();
+    offNavigate();
   };
 
   try {
@@ -134,6 +142,15 @@ onUnmounted(() => off?.());
               <LocalPortsPage v-else :root="root" :cfg="d.cfg.value" :errors="d.errors.value" :status="status" />
             </template>
           </template>
+          <ChromePage
+            v-else-if="section === 'chrome'"
+            :root="root"
+            :cfg="d.cfg.value"
+            :errors="d.errors.value"
+            :names="d.names.value"
+            :running="status?.state === 'running'"
+          />
+          <LogPage v-else-if="section === 'logs'" :level="d.cfg.value.logLevel ?? ''" @level="d.setLevel" />
           <SettingsPage
             v-else
             :root="root"
@@ -142,7 +159,6 @@ onUnmounted(() => off?.());
             :names="d.names.value"
             :config-path="status?.configPath ?? ''"
             :autoconnect="status?.autoconnect ?? true"
-            @level="d.setLevel"
           />
         </template>
       </main>

@@ -38,3 +38,8 @@ export const SystemWake = "system:wake";
  */
 export const WindowCheck = "window:check";
 
+/**
+ * Name of the custom event "window:navigate".
+ */
+export const WindowNavigate = "window:navigate";
+

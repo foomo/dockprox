@@ -2,7 +2,9 @@ package menubar
 
 import (
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/foomo/dockprox/pkg/sshclient"
 )
@@ -42,14 +44,14 @@ func TestUpstreamRow(t *testing.T) {
 		wantLabel   string
 		wantConnect bool
 	}{
-		{UpstreamStatus{Name: "bastion", Type: "ssh"}, "○", "bastion (ssh): disconnected", true},
-		{UpstreamStatus{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnConnecting}, "⊙", "bastion (ssh): connecting", false},
-		{UpstreamStatus{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnAwaitingApproval}, "☎︎", "bastion (ssh): awaiting approval", false},
-		{UpstreamStatus{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnDisconnected}, "⚠︎", "bastion (ssh): failed", true},
-		{UpstreamStatus{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnConnected}, "◉", "vpn (openconnect): connected", false},
-		{UpstreamStatus{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnConnecting}, "⊙", "vpn (openconnect): connecting (approve on your device)", false},
+		{UpstreamStatus{Name: "bastion", Type: "ssh"}, "○", "bastion (ssh)", true},
+		{UpstreamStatus{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnConnecting}, "⊙", "bastion (ssh)", false},
+		{UpstreamStatus{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnAwaitingApproval}, "☎︎", "bastion (ssh)", false},
+		{UpstreamStatus{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnDisconnected}, "⚠︎", "bastion (ssh)", true},
+		{UpstreamStatus{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnConnected}, "◉", "vpn (openconnect)", false},
+		{UpstreamStatus{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnConnecting}, "⊙", "vpn (openconnect)", false},
 	} {
-		t.Run(tc.wantLabel, func(t *testing.T) {
+		t.Run(tc.wantGlyph+" "+tc.wantLabel, func(t *testing.T) {
 			glyph, label, connect := upstreamRow(tc.status)
 			if glyph != tc.wantGlyph || label != tc.wantLabel || connect != tc.wantConnect {
 				t.Fatalf("upstreamRow = %q, %q, %v; want %q, %q, %v",
@@ -98,5 +100,100 @@ func TestUpstreamConnecting(t *testing.T) {
 				t.Errorf("upstreamConnecting() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestUpstreamNotes(t *testing.T) {
+	up := func(name, typ string, s sshclient.ConnState, err error) UpstreamStatus {
+		return UpstreamStatus{Name: name, Type: typ, Target: name + ".example.com", ConnState: s, Err: err}
+	}
+
+	for _, tc := range []struct {
+		name      string
+		prev, cur UpstreamStatus
+		want      []string // kind, title
+	}{
+		{"vpn asks for approval", up("vpn", "openconnect", sshclient.ConnUnknown, nil), up("vpn", "openconnect", sshclient.ConnConnecting, nil), []string{noteProgress, "vpn is connecting"}},
+		{"ssh connecting is quiet", up("b", "ssh", sshclient.ConnUnknown, nil), up("b", "ssh", sshclient.ConnConnecting, nil), nil},
+		{"agent approval", up("b", "ssh", sshclient.ConnConnecting, nil), up("b", "ssh", sshclient.ConnAwaitingApproval, nil), []string{noteProgress, "b waits for approval"}},
+		{"connected", up("b", "ssh", sshclient.ConnConnecting, nil), up("b", "ssh", sshclient.ConnConnected, nil), []string{noteResult, "b connected"}},
+		{"dropped", up("vpn", "openconnect", sshclient.ConnConnected, nil), up("vpn", "openconnect", sshclient.ConnDisconnected, nil), []string{noteResult, "vpn disconnected"}},
+		{"failed", up("b", "ssh", sshclient.ConnConnecting, nil), up("b", "ssh", sshclient.ConnDisconnected, errors.New("boom")), []string{noteFailure, "Couldn't connect b"}},
+		{"disconnected by the user", up("b", "ssh", sshclient.ConnConnected, nil), up("b", "ssh", sshclient.ConnUnknown, nil), nil},
+		{"unchanged", up("b", "ssh", sshclient.ConnConnected, nil), up("b", "ssh", sshclient.ConnConnected, nil), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			notes := upstreamNotes([]UpstreamStatus{tc.prev}, []UpstreamStatus{tc.cur})
+
+			var got []string
+			for _, n := range notes {
+				got = append(got, n.kind, n.title)
+			}
+
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	if n := upstreamNotes(nil, []UpstreamStatus{up("new", "ssh", sshclient.ConnConnected, nil)}); n != nil {
+		t.Fatalf("a new upstream notified: %v", n)
+	}
+}
+
+func TestStatusNotes(t *testing.T) {
+	now := time.Now()
+	running := Status{State: StateRunning}
+
+	for _, tc := range []struct {
+		name      string
+		prev, cur Status
+		want      []string // id, kind, title, body
+	}{
+		{
+			"start failed on a taken port",
+			Status{State: StateStarting},
+			Status{State: StateError, LastError: errors.New("listen tcp 127.0.0.1:8888: bind: address already in use")},
+			[]string{"dockprox-start", noteAlert, "Dockprox couldn't start", "127.0.0.1:8888 is already in use by another app."},
+		},
+		{
+			"config not applied",
+			running,
+			Status{State: StateRunning, ConfigError: errors.New("load config: yaml: line 3\nmore")},
+			[]string{"dockprox-config", noteAlert, "Changes in the config aren't applied", "load config: yaml: line 3"},
+		},
+		{"same config error again", Status{State: StateRunning, ConfigError: errors.New("x")}, Status{State: StateRunning, ConfigError: errors.New("x")}, nil},
+		{
+			"applied from the file",
+			running,
+			Status{State: StateRunning, LastApply: ApplyResult{At: now, Source: "watch", Summary: "1 route changed", Items: []ItemResult{{}}}},
+			[]string{"dockprox-config", noteResult, "Config applied", "1 route changed · 1 failed"},
+		},
+		{"applied from the window", running, Status{State: StateRunning, LastApply: ApplyResult{At: now, Source: "window", Summary: "x"}}, nil},
+		{
+			"port taken",
+			running,
+			Status{State: StateRunning, Tunnels: []TunnelStatus{{Name: "127.0.0.1:5432", Err: errors.New("listen tcp 127.0.0.1:5432: bind: address already in use")}}},
+			[]string{"port-127.0.0.1:5432", noteAlert, "Couldn't listen on 127.0.0.1:5432", "The address is in use by another app."},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, n := range statusNotes(tc.prev, tc.cur) {
+				got = append(got, n.id, n.kind, n.title, n.body)
+			}
+
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNoteSection(t *testing.T) {
+	for id, want := range map[string]string{"upstream-vpn": "connections", "port-127.0.0.1:1080": "ports", "dockprox-start": "overview"} {
+		if got := noteSection(id); got != want {
+			t.Errorf("noteSection(%q) = %q, want %q", id, got, want)
+		}
 	}
 }

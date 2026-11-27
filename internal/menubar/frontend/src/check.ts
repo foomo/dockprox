@@ -149,7 +149,7 @@ export const nextStepLabels: Record<NextStep, string> = {
   checkPort: "Check the port",
   testAgain: "Test again",
   showLog: "Show log",
-  openPrivacy: "Open Privacy & Security",
+  openPrivacy: "Open Full Disk Access",
   connectTools: "Connect your tools",
 };
 
@@ -187,14 +187,16 @@ export function appDataBlocked(raw: string): boolean {
   );
 }
 
-// appDataMessage says how to allow Dockprox another app's data. op also
-// reports "not signed in" when 1Password's CLI integration is off.
+// appDataMessage says how to allow Dockprox another app's data: Full Disk
+// Access, since macOS does not keep the narrower "data from other apps"
+// grant for an ad-hoc signature. op also reports "not signed in" when
+// 1Password's CLI integration is off.
 export function appDataMessage(raw: string): string {
   const op = raw.includes("op://");
   const owner = op || raw.includes(".com.1password") ? "1Password" : "another app";
-  const m = `macOS keeps Dockprox from ${owner}'s data. Allow it in System Settings → Privacy & Security → Dockprox.`;
+  const m = `macOS keeps Dockprox from ${owner}'s data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it.`;
 
-  return op ? `${m} If it is allowed, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.` : m;
+  return op ? `${m} If it has access, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.` : m;
 }
 
 // secretMessage says which secret could not be read.

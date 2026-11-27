@@ -4,6 +4,7 @@
 import { type Ref, computed, inject, ref } from "vue";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ConnRowView from "./ConnRow.vue";
+import FailureSheet from "./FailureSheet.vue";
 import HostKeySheet from "./HostKeySheet.vue";
 import UpstreamsPage from "./UpstreamsPage.vue";
 import { typeLabels } from "./check";
@@ -24,7 +25,7 @@ const props = defineProps<{
 
 const checking = inject<Ref<boolean>>("checking", ref(false));
 const answering = useProbe(() => props.status);
-const { pending, failed, sheet, act, trust, openConfig } = useConnActions();
+const { pending, sheet, failure, act, details, fix, trust, openConfig } = useConnActions();
 const empty = computed(() => Object.keys(props.cfg.upstreams ?? {}).length === 0);
 
 // row is the live row of the draft's upstream name. A name the running
@@ -51,7 +52,6 @@ function row(name: string): ConnRow {
     <p class="row-detail">A connection is a jumphost, VPN or proxy that routes can send hosts through.</p>
   </section>
   <p v-else-if="status.fromFile" class="muted">Shown from the config file. Live state appears when Dockprox runs.</p>
-  <p v-if="failed" class="row-raw">{{ failed }}</p>
 
   <UpstreamsPage :root="root" :cfg="cfg" :errors="errors" :renames="renames" :file-names="fileNames" collapsible>
     <template #head="{ upstream: name }">
@@ -60,6 +60,7 @@ function row(name: string): ConnRow {
           :row="row(name)"
           :pending="pending[name]"
           @act="act(name, row(name).action!.kind, row(name).hostKey, row(name).changedKey)"
+          @details="details(row(name))"
         />
       </div>
     </template>
@@ -75,5 +76,13 @@ function row(name: string): ConnRow {
     @trust="trust"
     @cancel="sheet = null"
     @open-config="openConfig"
+  />
+  <FailureSheet
+    v-if="failure"
+    :view="failure.view"
+    :busy="failure.busy"
+    :copied="failure.copied"
+    @fix="fix"
+    @close="failure = null"
   />
 </template>

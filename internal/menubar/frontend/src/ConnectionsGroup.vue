@@ -4,6 +4,7 @@
 import { type Ref, computed, inject, ref } from "vue";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ConnRowView from "./ConnRow.vue";
+import FailureSheet from "./FailureSheet.vue";
 import HostKeySheet from "./HostKeySheet.vue";
 import { cap, forwardRow, proxyRow, upstreamRow } from "./connections";
 import type { Section } from "./status";
@@ -15,7 +16,7 @@ const emit = defineEmits<{ navigate: [section: Section] }>();
 
 const checking = inject<Ref<boolean>>("checking", ref(false));
 const answering = useProbe(() => props.status);
-const { pending, failed, sheet, act, trust, openConfig } = useConnActions();
+const { pending, sheet, failure, act, details, fix, trust, openConfig } = useConnActions();
 
 const rows = computed(() => {
   const s = props.status;
@@ -40,11 +41,11 @@ const rows = computed(() => {
       :row="r"
       :pending="pending[r.name]"
       @act="act(r.name, r.action!.kind, r.hostKey, r.changedKey)"
+      @details="details(r)"
     />
     <div v-if="rows.more" class="group-row">
       <button type="button" class="link" @click="emit('navigate', 'connections')">and {{ rows.more }} more · Open Connections</button>
     </div>
-    <div v-if="failed" class="group-row row-raw">{{ failed }}</div>
   </section>
 
   <HostKeySheet
@@ -56,5 +57,13 @@ const rows = computed(() => {
     @trust="trust"
     @cancel="sheet = null"
     @open-config="openConfig"
+  />
+  <FailureSheet
+    v-if="failure"
+    :view="failure.view"
+    :busy="failure.busy"
+    :copied="failure.copied"
+    @fix="fix"
+    @close="failure = null"
   />
 </template>

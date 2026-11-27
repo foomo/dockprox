@@ -18,6 +18,7 @@ declare module "@wailsio/runtime" {
             "status": menubar$0.StatusView;
             "system:wake": string;
             "window:check": string;
+            "window:navigate": string;
         }
     }
 }

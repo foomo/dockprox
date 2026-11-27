@@ -4,6 +4,7 @@
 import { computed } from "vue";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ConnRowView from "./ConnRow.vue";
+import FailureSheet from "./FailureSheet.vue";
 import ListPage from "./ListPage.vue";
 import { type ConnRow, tunnelRow } from "./connections";
 import type { Config, FieldError } from "./draft";
@@ -12,7 +13,7 @@ import { useConnActions } from "./useConnActions";
 
 const props = defineProps<{ root: Schema; cfg: Config; errors: FieldError[]; status: StatusView }>();
 
-const { pending, failed, act } = useConnActions();
+const { pending, failure, act, details, fix } = useConnActions("start");
 const empty = computed(() => (props.cfg.listeners ?? []).length === 0);
 
 // row is the live row of a draft listener, keyed by its listen address.
@@ -35,13 +36,21 @@ function row(l: { listen?: string; upstream?: string; target?: string }): ConnRo
     </p>
   </section>
   <p v-else-if="status.fromFile" class="muted">Shown from the config file. Live state appears when Dockprox runs.</p>
-  <p v-if="failed" class="row-raw">{{ failed }}</p>
 
   <ListPage :root="root" :cfg="cfg" :errors="errors" field="listeners" item="Listener" collapsible unordered add-label="Add local port">
     <template #head="{ item }">
       <div class="live">
-        <ConnRowView :row="row(item)" :pending="pending[item.listen]" @act="act(item.listen, row(item).action!.kind)" />
+        <ConnRowView :row="row(item)" :pending="pending[item.listen]" @act="act(item.listen, row(item).action!.kind)" @details="details(row(item))" />
       </div>
     </template>
   </ListPage>
+
+  <FailureSheet
+    v-if="failure"
+    :view="failure.view"
+    :busy="failure.busy"
+    :copied="failure.copied"
+    @fix="fix"
+    @close="failure = null"
+  />
 </template>

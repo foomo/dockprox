@@ -3,13 +3,15 @@
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import { appDataBlocked, appDataMessage, secretMessage, secretRef } from "./check";
 
-export type Section = "overview" | "routes" | "connections" | "ports" | "settings";
+export type Section = "overview" | "routes" | "connections" | "ports" | "chrome" | "logs" | "settings";
 
 export const sections: { id: Section; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "routes", label: "Routes" },
   { id: "connections", label: "Connections" },
   { id: "ports", label: "Local ports" },
+  { id: "chrome", label: "Chrome" },
+  { id: "logs", label: "Logs" },
   { id: "settings", label: "Settings" },
 ];
 
@@ -116,7 +118,7 @@ export const actionLabels: Record<Action, string> = {
   stop: "Stop",
   changePort: "Change the port",
   installSudoers: "Install sudoers file…",
-  openPrivacy: "Open Privacy & Security",
+  openPrivacy: "Open Full Disk Access",
   showLog: "Show log",
 };
 

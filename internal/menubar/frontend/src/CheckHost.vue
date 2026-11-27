@@ -129,7 +129,7 @@ async function step(s: NextStep): Promise<void> {
     case "checkPort":
       return focusField();
     case "showLog":
-      return emit("navigate", "settings", "log");
+      return emit("navigate", "logs");
     case "openPrivacy":
       return AppService.OpenPrivacySettings();
     case "connectTools":

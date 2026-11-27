@@ -7,9 +7,26 @@ import type {
   TunnelView,
   UpstreamView,
 } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
-import { appDataMessage, typeLabels } from "./check";
+import { installCommand, secretRef, typeLabels } from "./check";
 
-export type ConnAction = "connect" | "disconnect" | "start" | "stop" | "reviewHostKey";
+export type ConnAction = "connect" | "disconnect" | "start" | "stop" | "reviewHostKey" | "fix";
+
+// FixKind is the failure sheet's primary button: a step that fixes the
+// cause, or retry, which repeats the row's action.
+export type FixKind = "openPrivacy" | "installSudoers" | "copyInstall" | "retry";
+
+// FailureView is what the failure sheet shows for a failed row.
+export type FailureView = {
+  title: string;
+  message: string;
+  // steps the user takes, in order; empty when retrying is all there is.
+  steps: string[];
+  // note is a fallback for when the steps do not help.
+  note?: string;
+  // detail is the raw error, under Show error.
+  detail?: string;
+  fix: { kind: FixKind; label: string };
+};
 
 export type ConnRow = {
   name: string;
@@ -17,8 +34,8 @@ export type ConnRow = {
   state: string;
   alert: boolean;
   ok: boolean;
-  // hint says how to fix a failure the row cannot fix itself.
-  hint?: string;
+  // failure is set on a failed row; its sheet says why and how to fix it.
+  failure?: FailureView;
   action?: { kind: ConnAction; label: string };
   // hostKey is what a reviewHostKey action reviews; changedKey is set for
   // a mismatch.
@@ -74,21 +91,114 @@ export function upstreamRow(u: Upstream, autoconnect: boolean, fromFile: boolean
       return { ...row, state: "Waiting for approval…", action: { kind: "disconnect", label: "Cancel" } };
     case "disconnected":
       if (u.failure) {
-        const hostKey = u.failure.kind === "hostKeyUnknown" || u.failure.kind === "hostKeyChanged";
-        return {
-          ...row,
-          state: shortCauses[u.failure.kind] ?? "Failed",
-          alert: true,
-          action: hostKey ? { kind: "reviewHostKey", label: "Review host key" } : { kind: "connect", label: "Try again" },
-          hostKey: hostKey ? (u.failure.hostKey ?? undefined) : undefined,
-          changedKey: u.failure.kind === "hostKeyChanged" || undefined,
-          hint: u.failure.kind === "appDataBlocked" ? appDataMessage(u.failure.detail) : undefined,
-        };
+        const state = shortCauses[u.failure.kind] ?? "Failed";
+        if (u.failure.kind === "hostKeyUnknown" || u.failure.kind === "hostKeyChanged") {
+          return {
+            ...row,
+            state,
+            alert: true,
+            action: { kind: "reviewHostKey", label: "Review host key" },
+            hostKey: u.failure.hostKey ?? undefined,
+            changedKey: u.failure.kind === "hostKeyChanged" || undefined,
+          };
+        }
+        const failure = failureView(u.name, u.failure);
+        const fix = failure.steps.length > 0;
+        return { ...row, state, alert: true, failure, action: fix ? { kind: "fix", label: "Fix…" } : { kind: "connect", label: "Try again" } };
       }
       return { ...row, state: "Disconnected", action: { kind: "connect", label: "Connect" } };
     default:
       return { ...row, state: autoconnect ? "Connects when needed" : "Off", action: { kind: "connect", label: "Connect" } };
   }
+}
+
+// failureView words a connection's failure for the failure sheet.
+export function failureView(name: string, f: { kind: string; detail: string }): FailureView {
+  const v: FailureView = {
+    title: `Couldn't connect ${name}`,
+    message: "",
+    steps: [],
+    detail: f.detail || undefined,
+    fix: { kind: "retry", label: "Try again" },
+  };
+  const settings = "in the connection's settings";
+
+  switch (f.kind) {
+    case "appDataBlocked": {
+      const op = f.detail.includes("op://");
+      const owner = op || f.detail.includes(".com.1password") ? "1Password" : "another app";
+      v.message = `macOS keeps Dockprox from ${owner}'s data${op ? ", so a secret can't be read" : ""}.`;
+      v.steps = ["Give Dockprox Full Disk Access.", "Quit and reopen Dockprox."];
+      if (op) v.note = "Still failing? Turn on 1Password → Settings → Developer → Integrate with 1Password CLI.";
+      v.fix = { kind: "openPrivacy", label: "Open Full Disk Access" };
+      break;
+    }
+    case "secret": {
+      const ref = secretRef(f.detail);
+      v.message = ref ? `Dockprox couldn't read ${ref}.` : "Dockprox couldn't read a secret.";
+      v.steps = ref?.startsWith("op:") ? ["Unlock 1Password.", `Check the reference ${settings}.`] : [`Check the reference ${settings}.`];
+      break;
+    }
+    case "tunNeedsSudo":
+      v.message = `${name} runs in tun mode, which needs the sudoers file.`;
+      v.steps = ["Install the sudoers file; macOS asks for your administrator password once."];
+      v.fix = { kind: "installSudoers", label: "Install…" };
+      break;
+    case "vpnToolMissing":
+      v.message = "openconnect is not installed.";
+      v.steps = [`Run ${installCommand} in Terminal.`];
+      v.fix = { kind: "copyInstall", label: "Copy command" };
+      break;
+    case "agentMissing":
+      v.message = `No SSH agent answered for ${name}.`;
+      v.steps = ["Open 1Password and unlock it.", `Check identityAgent ${settings}.`];
+      break;
+    case "authRefused":
+      v.message = `${name} refused the login.`;
+      v.steps = [`Check the user and the key or password ${settings}.`];
+      break;
+    case "vpnLogin":
+      v.message = `${name} login failed.`;
+      v.steps = [`Check the user and password ${settings}.`];
+      break;
+    case "dns":
+      v.message = `${name}'s host name could not be resolved.`;
+      break;
+    case "refused":
+      v.message = `${name} refused the connection.`;
+      break;
+    case "timeout":
+      v.message = `${name} did not answer in time.`;
+      break;
+    case "proxyRefused":
+      v.message = `${name} refused the request.`;
+      break;
+    case "offline":
+      v.message = "Your Mac seems to be offline.";
+      break;
+    default:
+      v.message = firstLine(f.detail) || "Connecting failed.";
+  }
+
+  return v;
+}
+
+// callFailureView words an error a row action returned, such as a start
+// or stop that failed outright.
+export function callFailureView(name: string, action: ConnAction, err: string): FailureView {
+  const verbs: Partial<Record<ConnAction, string>> = { connect: "connect", disconnect: "disconnect", start: "start", stop: "stop" };
+  return {
+    title: `Couldn't ${verbs[action] ?? "do that for"} ${name}`,
+    message: firstLine(err) || "Something went wrong.",
+    steps: [],
+    detail: err || undefined,
+    fix: { kind: "retry", label: "Try again" },
+  };
+}
+
+// firstLine is an error's first line, trimmed.
+function firstLine(s: string): string {
+  return (s.split("\n")[0] ?? "").trim();
 }
 
 // forwardRow shows a fixed target's probe: answering is undefined until
@@ -163,7 +273,15 @@ export function tunnelRow(
   if (t.held) return { ...row, state: "Stopped by you", action: { kind: "start", label: "Start" } };
   if (t.error) {
     const inUse = /address already in use/.test(t.error);
-    return { ...row, state: inUse ? "Address in use" : "Couldn't listen", alert: true, action: { kind: "start", label: "Try again" } };
+    const addr = t.addr || t.listen;
+    const failure: FailureView = {
+      title: `Couldn't listen on ${addr}`,
+      message: inUse ? `${addr} is already in use by another app.` : firstLine(t.error),
+      steps: inUse ? ["Quit the app that uses the port, or change the port in this local port's settings."] : [],
+      detail: t.error,
+      fix: { kind: "retry", label: "Try again" },
+    };
+    return { ...row, state: inUse ? "Address in use" : "Couldn't listen", alert: true, failure, action: inUse ? { kind: "fix", label: "Fix…" } : { kind: "start", label: "Try again" } };
   }
 
   const pinned = upstreams.find((u) => u.name === t.upstream);

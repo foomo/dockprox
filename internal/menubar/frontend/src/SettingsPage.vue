@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // SettingsPage holds the app's preferences (appearance, autoconnect,
-// start at login), the config file, the general config fields, Chrome,
-// tun mode's sudoers file and the log.
+// start at login, Full Disk Access), the config file, the general config
+// fields and tun mode's sudoers file.
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { AppService, ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { AppPrefs } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
-import LogPage from "./LogPage.vue";
 import SchemaForm from "./SchemaForm.vue";
 import type { Config, FieldError } from "./draft";
 import { type Schema, def } from "./schema";
@@ -19,7 +18,6 @@ const props = defineProps<{
   // autoconnect is the live setting from the status.
   autoconnect: boolean;
 }>();
-const emit = defineEmits<{ level: [level: string] }>();
 
 const modes = [
   { id: "system", label: "System" },
@@ -126,6 +124,17 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
         @change="run(() => AppService.SetStartAtLogin(($event.target as HTMLInputElement).checked))"
       >
     </div>
+    <div class="group-row">
+      <div class="grow">
+        <div>Full Disk Access</div>
+        <div class="row-detail">
+          <template v-if="prefs?.fullDiskAccess">Allowed. Dockprox can read 1Password's data for op:// secrets and the SSH agent.</template>
+          <template v-else>Needed for op:// secrets and the 1Password SSH agent. After allowing it, quit and reopen Dockprox.</template>
+        </div>
+      </div>
+      <span v-if="prefs?.fullDiskAccess" class="conn-state"><span class="ok-glyph" aria-hidden="true">✓</span>Allowed</span>
+      <button v-else-if="prefs" type="button" @click="run(() => AppService.OpenPrivacySettings())">Open System Settings</button>
+    </div>
   </section>
 
   <h2 id="config-file">Config file</h2>
@@ -153,16 +162,8 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
       :path="[]"
       :errors="errors"
       :upstream-names="names"
-      :omit="['version', 'upstreams', 'rules', 'listeners', 'chrome']"
+      :omit="['version', 'upstreams', 'rules', 'listeners', 'chrome', 'logLevel']"
     />
-  </section>
-  <div class="group-head">
-    <h2>Chrome</h2>
-    <span class="caption">An isolated Chrome profile that uses Dockprox.</span>
-    <button type="button" class="link" @click="run(() => AppService.LaunchChrome())">Open Chrome</button>
-  </div>
-  <section class="group form-group">
-    <SchemaForm :root="root" :schema="def(root, 'Chrome')" :cfg="cfg" :path="['chrome']" :errors="errors" :upstream-names="names" />
   </section>
   <template v-if="usesTun || prefs?.sudoersInstalled">
     <h2>VPN tun mode</h2>
@@ -185,13 +186,4 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
       </div>
     </section>
   </template>
-
-  <div class="group-head">
-    <h2 id="log">Log</h2>
-    <span class="caption selectable">{{ prefs?.logPath }}</span>
-    <button type="button" class="link" @click="run(() => AppService.RevealLog())">Show log file in Finder</button>
-  </div>
-  <section class="group form-group log-group">
-    <LogPage :level="cfg.logLevel ?? ''" @level="emit('level', $event)" />
-  </section>
 </template>

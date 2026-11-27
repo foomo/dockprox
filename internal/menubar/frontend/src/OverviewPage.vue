@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // OverviewPage shows, in order: the status row (the proxy's state, the fix
 // for a failed start, changes in the file that are not applied), Check a
-// host, Connections, and Where traffic goes.
+// host, then Connections and Where traffic goes as a list or as a map.
 import { Events } from "@wailsio/runtime";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { PathView, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
@@ -10,6 +10,7 @@ import Icon from "./Icon.vue";
 import ConnectTools from "./ConnectTools.vue";
 import ConnectionsGroup from "./ConnectionsGroup.vue";
 import PathsGroup from "./PathsGroup.vue";
+import TrafficMap from "./TrafficMap.vue";
 import { AppService, CheckService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import { type Action, type Section, actionLabel, statusRow } from "./status";
 
@@ -25,6 +26,9 @@ const paths = ref<PathView[] | null>(null);
 // A failed start replaces it.
 const empty = computed(() => paths.value?.length === 0 && props.status?.state !== "error");
 const tools = ref(false);
+// view is List or Map, kept across launches.
+const view = ref(localStorage.getItem("overview.view") === "map" ? "map" : "list");
+watch(view, (v) => localStorage.setItem("overview.view", v));
 
 async function loadPaths(): Promise<void> {
   paths.value = (await CheckService.Paths()) ?? [];
@@ -45,8 +49,12 @@ const busy = ref<Action | null>(null);
 const failed = ref("");
 
 async function run(a: Action): Promise<void> {
-  if (a === "changePort" || a === "showLog") {
-    emit("navigate", "settings", a === "showLog" ? "log" : "listen");
+  if (a === "showLog") {
+    emit("navigate", "logs");
+    return;
+  }
+  if (a === "changePort") {
+    emit("navigate", "settings", "listen");
     return;
   }
   if (a === "openPrivacy") {
@@ -121,8 +129,26 @@ async function run(a: Action): Promise<void> {
     </section>
     <template v-else>
       <CheckHost :status="status" @navigate="(s, a) => emit('navigate', s, a)" @tools="tools = true" />
-      <ConnectionsGroup v-if="status.upstreams.length || status.forwards.length || status.proxies.length" :status="status" @navigate="emit('navigate', $event)" />
-      <PathsGroup :status="status" :paths="paths" @navigate="emit('navigate', $event)" />
+      <div class="view-switch">
+        <div class="segmented" role="radiogroup" aria-label="View">
+          <button
+            v-for="v in [{ id: 'list', label: 'List' }, { id: 'map', label: 'Map' }]"
+            :key="v.id"
+            type="button"
+            role="radio"
+            :aria-checked="view === v.id"
+            :aria-pressed="view === v.id"
+            @click="view = v.id"
+          >
+            <Icon :name="v.id" />{{ v.label }}
+          </button>
+        </div>
+      </div>
+      <template v-if="view === 'list'">
+        <ConnectionsGroup v-if="status.upstreams.length || status.forwards.length || status.proxies.length" :status="status" @navigate="emit('navigate', $event)" />
+        <PathsGroup :status="status" :paths="paths" @navigate="emit('navigate', $event)" />
+      </template>
+      <TrafficMap v-else :status="status" :paths="paths" @navigate="emit('navigate', $event)" />
     </template>
   </template>
 

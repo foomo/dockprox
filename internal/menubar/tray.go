@@ -3,6 +3,7 @@
 package menubar
 
 import (
+	"context"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -10,6 +11,9 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+// launchTimeout bounds the Chrome launch (profile mkdir plus `open`).
+const launchTimeout = 10 * time.Second
 
 // blinkInterval is how long each frame of the connecting blink shows.
 const blinkInterval = 500 * time.Millisecond
@@ -27,28 +31,43 @@ type Tray struct {
 	// the UI thread.
 	blinkStop chan struct{}
 	blinkOn   bool
+	// notify posts a notification, or is nil when the app cannot (not run
+	// as Dockprox.app). prev is the last snapshot, the base notes are
+	// worked out against; only touched on the UI thread.
+	notify Notify
+	prev   Status
 }
 
+// Notify posts a macOS notification; id replaces an earlier one with the
+// same id.
+type Notify func(id, title, body string)
+
 // NewTray creates the system tray and wires it to the controller.
-// The tray rebuilds its menu and icon whenever the controller's state changes.
-func NewTray(app *application.App, ctrl *ProxyController, logger *log.Logger, win *Window) *Tray {
+// The tray rebuilds its menu and icon whenever the controller's state
+// changes, and posts upstream state changes through notify, which may be
+// nil.
+func NewTray(app *application.App, ctrl *ProxyController, logger *log.Logger, win *Window, notify Notify) *Tray {
 	t := &Tray{
 		app:     app,
 		systray: app.SystemTray.New(),
 		win:     win,
 		ctrl:    ctrl,
 		logger:  logger,
+		notify:  notify,
 	}
 
 	ctrl.OnApproval(newForeground(app, logger, win.Visible).set)
 
-	t.applyIcon(ctrl.Snapshot())
+	first := ctrl.Snapshot()
+	t.prev = first
+	t.applyIcon(first)
 	t.rebuildMenu()
 
 	ctrl.Subscribe(func(s Status) {
 		application.InvokeAsync(func() {
 			t.applyIcon(s)
 			t.rebuildMenu()
+			t.postNotes(s)
 		})
 	})
 
@@ -86,7 +105,8 @@ func (t *Tray) runBusy(label string, fn func() error) {
 	}
 
 	go func() {
-		if err := fn(); err != nil {
+		err := fn()
+		if err != nil {
 			t.logger.Warn(label, "err", err)
 		}
 
@@ -96,7 +116,75 @@ func (t *Tray) runBusy(label string, fn func() error) {
 			t.applyIcon(t.ctrl.Snapshot())
 			t.rebuildMenu()
 		})
+
+		t.alert(label, err)
 	}()
+}
+
+// postNotes notifies what changed since the last status (see
+// statusNotes). A request for approval always posts. A result posts unless
+// the window is open, which shows it. A failed connect posts unless the
+// window is open or a menu action runs, whose alert says it; an alert
+// (not started, config not applied, port not listening) only unless a menu
+// action runs. Run it on the UI thread.
+func (t *Tray) postNotes(s Status) {
+	notes := statusNotes(t.prev, s)
+	t.prev = s
+
+	if t.notify == nil {
+		return
+	}
+
+	visible, busy := t.win.Visible(), t.busy.Load()
+
+	for _, n := range notes {
+		skip := map[string]bool{
+			noteProgress: false,
+			noteResult:   visible,
+			noteFailure:  visible || busy,
+			noteAlert:    busy,
+		}[n.kind]
+		if skip {
+			continue
+		}
+
+		go t.notify(n.id, n.title, n.body)
+	}
+}
+
+// OpenNote opens the window on the section a clicked notification is
+// about: Connections for a connection, Local ports for a local port, else
+// Overview.
+func OpenNote(app *application.App, win *Window, id string) {
+	win.Show()
+	app.Event.Emit(EventNavigate, noteSection(id))
+}
+
+// alert shows a failed menu action in a dialog: the menu has no room for
+// the reason, and the log is out of sight. Call it off the UI thread:
+// Show waits on the UI thread itself.
+func (t *Tray) alert(action string, err error) {
+	a, ok := failureAlert(action, err)
+	if !ok {
+		return
+	}
+
+	// An accessory app's dialog opens behind the active app otherwise.
+	application.InvokeSync(func() { _ = activateApp() })
+
+	d := t.app.Dialog.Warning().SetTitle(a.title).SetMessage(a.message)
+
+	if a.privacy {
+		d.AddButton("Open Full Disk Access").OnClick(func() {
+			if err := OpenPrivacySettings(context.Background()); err != nil {
+				t.logger.Warn("open privacy settings", "err", err)
+			}
+		})
+	}
+
+	d.AddButton("Open Dockprox").OnClick(t.win.Show)
+	d.SetDefaultButton(d.AddButton("OK"))
+	d.Show()
 }
 
 // applyIcon sets the tray icon from the proxy lifecycle state alone. It
@@ -170,8 +258,9 @@ func (t *Tray) setIcon(icon []byte) {
 	}
 }
 
-// rebuildMenu builds the small menu: the version and status lines, the
-// connections to open and close, Check a host, the window and Restart.
+// rebuildMenu builds the small menu: the version and status lines and the
+// window, the connections to open and close, Check a host, Launch Chrome,
+// Restart and Quit.
 // Everything else lives in the window.
 func (t *Tray) rebuildMenu() {
 	snap := t.ctrl.Snapshot()
@@ -183,6 +272,10 @@ func (t *Tray) rebuildMenu() {
 		}
 	})
 	menu.Add(menuStatus(snap)).SetEnabled(false)
+
+	menu.Add("Open Dockprox…").OnClick(func(_ *application.Context) {
+		t.win.Show()
+	})
 
 	// Connections: ssh and openconnect, click to connect or disconnect
 	// (see upstreamRow). Only while running; stopped, there is nothing to
@@ -212,18 +305,24 @@ func (t *Tray) rebuildMenu() {
 		t.app.Event.Emit(EventCheckHost, "")
 	})
 
-	menu.Add("Open Dockprox…").OnClick(func(_ *application.Context) {
-		t.win.Show()
-	})
+	// Isolated Chrome profile pointed at the proxy; needs it running.
+	menu.Add("Launch Chrome").OnClick(func(_ *application.Context) {
+		t.runBusy("launch Chrome", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), launchTimeout)
+			defer cancel()
+
+			return LaunchChrome(ctx, snap.ListenAddr, snap.Chrome)
+		})
+	}).SetEnabled(snap.State == StateRunning)
 
 	menu.AddSeparator()
 
 	// Rebuilds everything from the file, without opening the window.
-	menu.Add("Restart").OnClick(func(_ *application.Context) {
+	menu.Add("↺ Restart").OnClick(func(_ *application.Context) {
 		t.runBusy("restart", t.ctrl.Restart)
 	}).SetEnabled(snap.State == StateRunning)
 
-	menu.Add("Quit Dockprox").OnClick(func(_ *application.Context) {
+	menu.Add("⏏︎ Quit Dockprox").OnClick(func(_ *application.Context) {
 		t.app.Quit()
 	})
 
