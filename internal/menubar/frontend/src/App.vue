@@ -4,7 +4,7 @@
 // config draft, saved from the bar on top.
 import { Events } from "@wailsio/runtime";
 import { nextTick, onMounted, onUnmounted, provide, ref } from "vue";
-import { ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { AppService, ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ConnectionsPage from "./ConnectionsPage.vue";
 import LocalPortsPage from "./LocalPortsPage.vue";
@@ -26,6 +26,7 @@ const setStatus = stabilizer<StatusView>((v) => {
   status.value = v;
 });
 const scrolled = ref(false);
+const version = ref("");
 const d = useDraft();
 provide("draft", d);
 provide("checking", useWake(status));
@@ -55,6 +56,12 @@ onMounted(async () => {
   }
 
   try {
+    version.value = (await AppService.Prefs()).version;
+  } catch {
+    // No version shown.
+  }
+
+  try {
     root.value = (await ConfigService.Schema()) as Schema;
   } catch (e) {
     schemaError.value = String(e);
@@ -66,7 +73,7 @@ onUnmounted(() => off?.());
 
 <template>
   <div class="app">
-    <Sidebar :status="status" :section="section" @select="navigate" />
+    <Sidebar :status="status" :section="section" :version="version" @select="navigate" />
 
     <div class="content">
       <header class="toolbar" :class="{ scrolled }">
@@ -124,6 +131,7 @@ onUnmounted(() => off?.());
             :errors="d.errors.value"
             :names="d.names.value"
             :config-path="status?.configPath ?? ''"
+            :autoconnect="status?.autoconnect ?? true"
             @level="d.setLevel"
           />
         </template>

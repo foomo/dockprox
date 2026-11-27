@@ -10,7 +10,7 @@ import Icon from "./Icon.vue";
 import ConnectTools from "./ConnectTools.vue";
 import ConnectionsGroup from "./ConnectionsGroup.vue";
 import PathsGroup from "./PathsGroup.vue";
-import { CheckService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { AppService, CheckService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import { type Action, type Section, actionLabel, statusRow } from "./status";
 
 const props = defineProps<{ status: StatusView | null }>();
@@ -57,10 +57,16 @@ async function run(a: Action): Promise<void> {
   busy.value = a;
   failed.value = "";
   try {
-    await (a === "start" ? ControlService.Start() : ControlService.Stop());
+    if (a === "installSudoers") {
+      // Then start again, as the menu bar's install does.
+      await AppService.InstallSudoers();
+      await ControlService.Start();
+    } else {
+      await (a === "start" ? ControlService.Start() : ControlService.Stop());
+    }
   } catch (e) {
     // A failed Start shows in the status row with its reason.
-    if (a === "stop") failed.value = String(e);
+    if (a !== "start") failed.value = String(e);
   } finally {
     busy.value = null;
   }
@@ -87,7 +93,7 @@ async function run(a: Action): Promise<void> {
           :title="row.disabled"
           @click="run(a)"
         >
-          <template v-if="busy === a"><span class="spinner" aria-hidden="true" />{{ a === "stop" ? "Stopping…" : "Starting…" }}</template>
+          <template v-if="busy === a"><span class="spinner" aria-hidden="true" />{{ a === "stop" ? "Stopping…" : a === "installSudoers" ? "Installing…" : "Starting…" }}</template>
           <template v-else>{{ actionLabel(status, a) }}</template>
         </button>
       </div>

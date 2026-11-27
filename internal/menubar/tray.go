@@ -164,6 +164,15 @@ func (t *Tray) refreshForwards() {
 	}()
 }
 
+// Refresh re-reads the start-at-login state and repaints the menu, after
+// the window changed it or installed the sudoers file.
+func (t *Tray) Refresh() {
+	go func() {
+		t.refreshAutostart()
+		application.InvokeAsync(t.rebuildMenu)
+	}()
+}
+
 // refreshAutostart re-reads the autostart state into the cache. Called at
 // startup (before the event loop runs) and after a successful toggle, both
 // of which are off the menu-build path.

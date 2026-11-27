@@ -1,6 +1,8 @@
 package menubar_test
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -9,28 +11,69 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAppService_Appearance(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	on := false
-	require.NoError(t, menubar.SaveSettings(path, menubar.Settings{Autoconnect: &on}))
+type fakeAuto struct{ on bool }
 
-	var applied []string
+func (f *fakeAuto) Autoconnect() bool      { return f.on }
+func (f *fakeAuto) SetAutoconnect(on bool) { f.on = on }
 
-	svc := menubar.NewAppService(path, func(m string) { applied = append(applied, m) })
+func newAppSvc(t *testing.T) (*menubar.AppService, string, *fakeAuto, *[]string) {
+	t.Helper()
 
-	got, err := svc.Appearance()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	sudoers := filepath.Join(dir, "sudoers")
+	auto := &fakeAuto{on: true}
+	login := false
+
+	var calls []string
+
+	svc := menubar.NewAppService(path, auto, menubar.AppHooks{
+		Version:      "v1.2.3",
+		LogPath:      filepath.Join(dir, "dockprox.log"),
+		SudoersPath:  sudoers,
+		Appearance:   func(m string) { calls = append(calls, "appearance "+m) },
+		LoginItem:    func() (bool, error) { return login, nil },
+		SetLoginItem: func(on bool) error { login = on; return nil },
+		Reveal:       func(p string) error { calls = append(calls, "reveal "+filepath.Base(p)); return nil },
+		InstallSudoers: func(context.Context) error {
+			calls = append(calls, "install")
+			return os.WriteFile(sudoers, nil, 0o600)
+		},
+	})
+
+	return svc, path, auto, &calls
+}
+
+func TestAppService_Prefs(t *testing.T) {
+	svc, path, auto, calls := newAppSvc(t)
+
+	p, err := svc.Prefs()
 	require.NoError(t, err)
-	assert.Equal(t, "system", got)
+	assert.Equal(t, "v1.2.3", p.Version)
+	assert.Equal(t, "system", p.Appearance)
+	assert.True(t, p.Autoconnect)
+	assert.False(t, p.StartAtLogin)
+	assert.False(t, p.SudoersInstalled)
 
 	require.NoError(t, svc.SetAppearance("dark"))
 	require.Error(t, svc.SetAppearance("purple"))
+	require.NoError(t, svc.SetAutoconnect(false))
+	require.NoError(t, svc.SetStartAtLogin(true))
+	require.NoError(t, svc.InstallSudoers(t.Context()))
+	require.NoError(t, svc.RevealLog())
+	require.NoError(t, svc.RevealSudoers())
 
-	got, err = svc.Appearance()
+	p, err = svc.Prefs()
 	require.NoError(t, err)
-	assert.Equal(t, "dark", got)
-	assert.Equal(t, []string{"dark"}, applied)
+	assert.Equal(t, "dark", p.Appearance)
+	assert.False(t, p.Autoconnect)
+	assert.False(t, auto.on)
+	assert.True(t, p.StartAtLogin)
+	assert.True(t, p.SudoersInstalled)
+	assert.Equal(t, []string{"appearance dark", "install", "reveal dockprox.log", "reveal sudoers"}, *calls)
 
 	st, err := menubar.LoadSettings(path)
 	require.NoError(t, err)
-	assert.False(t, st.AutoconnectOn(), "other preferences are kept")
+	assert.Equal(t, "dark", st.Appearance, "both preferences are kept")
+	assert.False(t, st.AutoconnectOn())
 }

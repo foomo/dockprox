@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/internal/menubar"
 	"github.com/foomo/dockprox/pkg/config"
+	"github.com/foomo/dockprox/pkg/openconnect"
 	"github.com/foomo/dockprox/pkg/secret"
 	"github.com/pkg/errors"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -97,14 +98,46 @@ func run(cfgPath string) error {
 		go watcher.Run(watchCtx)
 	}
 
-	app := application.New(application.Options{
+	// The app and the tray exist only after the services; the hooks reach
+	// them when the window calls, which is later.
+	var (
+		app  *application.App
+		tray *menubar.Tray
+	)
+
+	appSvc := menubar.NewAppService(menubar.SettingsPath(), ctrl, menubar.AppHooks{
+		Version:     menubar.Version(),
+		LogPath:     logPath,
+		SudoersPath: openconnect.SudoersPath,
+		Appearance:  menubar.ApplyAppearance,
+		LoginItem:   func() (bool, error) { return app.Autostart.IsEnabled() },
+		SetLoginItem: func(on bool) error {
+			var err error
+			if on {
+				err = app.Autostart.Enable()
+			} else {
+				err = app.Autostart.Disable()
+			}
+
+			tray.Refresh()
+
+			return err
+		},
+		Reveal: func(path string) error { return menubar.RevealInFinder(context.Background(), path) },
+		InstallSudoers: func(ctx context.Context) error {
+			defer tray.Refresh()
+
+			return openconnect.InstallSudoersGUI(ctx)
+		},
+	})
+
+	app = application.New(application.Options{
 		Name: "Dockprox",
 		Mac: application.MacOptions{
 			ActivationPolicy: application.ActivationPolicyAccessory,
 		},
 		Services: menubar.Services(cfgSvc, logSvc, menubar.NewControlService(ctrl),
-			menubar.NewCheckService(ctrl, cfgPath, emitter),
-			menubar.NewAppService(menubar.SettingsPath(), menubar.ApplyAppearance)),
+			menubar.NewCheckService(ctrl, cfgPath, emitter), appSvc),
 		Assets: application.AssetOptions{Handler: menubar.AssetHandler()},
 	})
 
@@ -113,7 +146,7 @@ func run(cfgPath string) error {
 	win := menubar.NewWindow(app)
 	logHooks.SetVisible(win.Visible)
 
-	menubar.NewTray(app, ctrl, logger, logPath, win)
+	tray = menubar.NewTray(app, ctrl, logger, logPath, win)
 
 	// Start off the UI thread: it reads the config, validates ssh keys and
 	// binds every listener, which would otherwise leave the menu bar

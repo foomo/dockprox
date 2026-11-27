@@ -13,6 +13,58 @@ import * as json$0 from "../../../../../encoding/json/models.js";
 import * as config$0 from "../../pkg/config/models.js";
 
 /**
+ * AppPrefs are the app's preferences as Settings shows them.
+ */
+export class AppPrefs {
+    "version": string;
+    "appearance": string;
+    "autoconnect": boolean;
+    "startAtLogin": boolean;
+    "logPath": string;
+    "sudoersPath": string;
+
+    /**
+     * SudoersInstalled is set when the sudoers drop-in exists.
+     */
+    "sudoersInstalled": boolean;
+
+    /** Creates a new AppPrefs instance. */
+    constructor($$source: Partial<AppPrefs> = {}) {
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("appearance" in $$source)) {
+            this["appearance"] = "";
+        }
+        if (!("autoconnect" in $$source)) {
+            this["autoconnect"] = false;
+        }
+        if (!("startAtLogin" in $$source)) {
+            this["startAtLogin"] = false;
+        }
+        if (!("logPath" in $$source)) {
+            this["logPath"] = "";
+        }
+        if (!("sudoersPath" in $$source)) {
+            this["sudoersPath"] = "";
+        }
+        if (!("sudoersInstalled" in $$source)) {
+            this["sudoersInstalled"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AppPrefs instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AppPrefs {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AppPrefs($$parsedSource as Partial<AppPrefs>);
+    }
+}
+
+/**
  * Applied is the payload of config:changed: the outcome of applying the
  * config file.
  */

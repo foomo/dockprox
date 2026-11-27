@@ -15,6 +15,7 @@ export {
 };
 
 export {
+    AppPrefs,
     Applied,
     AppliedItem,
     CheckProgress,

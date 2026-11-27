@@ -4,7 +4,7 @@ import { computed } from "vue";
 import Icon from "./Icon.vue";
 import { type Section, type Status, card, sections } from "./status";
 
-const props = defineProps<{ status: Status | null; section: Section }>();
+const props = defineProps<{ status: Status | null; section: Section; version?: string }>();
 const emit = defineEmits<{ select: [section: Section] }>();
 
 const c = computed(() => card(props.status));
@@ -43,5 +43,6 @@ const tints: Record<Section, string> = {
         {{ s.label }}
       </button>
     </nav>
+    <div v-if="version" class="version selectable">Version {{ version }}</div>
   </aside>
 </template>

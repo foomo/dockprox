@@ -3,13 +3,17 @@
 
 /**
  * AppService is the window's access to the app's own preferences, which
- * live in the settings file, not in the config.
+ * live in the settings file, not in the config, and to app actions.
  * @module
  */
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
 
 /**
  * Appearance returns "system", "light" or "dark".
@@ -19,8 +23,56 @@ export function Appearance(): $CancellablePromise<string> {
 }
 
 /**
+ * InstallSudoers installs tun mode's sudoers drop-in; macOS asks for an
+ * administrator password.
+ */
+export function InstallSudoers(): $CancellablePromise<void> {
+    return $Call.ByID(825121304);
+}
+
+/**
+ * Prefs returns the preferences.
+ */
+export function Prefs(): $CancellablePromise<$models.AppPrefs> {
+    return $Call.ByID(1964086792).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
+ * RevealLog shows the log file in Finder.
+ */
+export function RevealLog(): $CancellablePromise<void> {
+    return $Call.ByID(3271845771);
+}
+
+/**
+ * RevealSudoers shows the sudoers drop-in in Finder.
+ */
+export function RevealSudoers(): $CancellablePromise<void> {
+    return $Call.ByID(3163324738);
+}
+
+/**
  * SetAppearance saves and applies mode: "system", "light" or "dark".
  */
 export function SetAppearance(mode: string): $CancellablePromise<void> {
     return $Call.ByID(4263883404, mode);
 }
+
+/**
+ * SetAutoconnect saves and applies whether connections open on demand.
+ */
+export function SetAutoconnect(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3497039285, on);
+}
+
+/**
+ * SetStartAtLogin adds or removes the app as a login item.
+ */
+export function SetStartAtLogin(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3831521160, on);
+}
+
+// Private type creation functions
+const $$createType0 = $models.AppPrefs.createFrom;

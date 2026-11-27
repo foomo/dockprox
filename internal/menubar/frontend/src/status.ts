@@ -36,7 +36,7 @@ export function card(s: Status | null): Card {
   }
 }
 
-export type Action = "start" | "stop" | "changePort" | "changeLocalPort" | "showLog";
+export type Action = "start" | "stop" | "changePort" | "changeLocalPort" | "installSudoers" | "showLog";
 
 export type Row = {
   title: string;
@@ -90,7 +90,12 @@ function startError(raw: string, listen: string): Row {
 
   const listener = raw.match(/listener "([^"]+)"/);
 
-  if (/address already in use/.test(raw) && listener) {
+  if (raw.includes("brew install openconnect")) {
+    row.detail = "openconnect is not installed. Install it with: brew install openconnect ocproxy";
+  } else if (raw.includes("tun mode needs passwordless sudo")) {
+    row.detail = "A VPN in tun mode needs the sudoers file, so openconnect can run with sudo.";
+    row.actions = ["installSudoers", "showLog"];
+  } else if (/address already in use/.test(raw) && listener) {
     row.detail = `Local port ${listener[1]} is already in use by another app.`;
     row.actions = ["changeLocalPort", "start", "showLog"];
   } else if (/address already in use/.test(raw)) {
@@ -114,6 +119,7 @@ export const actionLabels: Record<Action, string> = {
   stop: "Stop",
   changePort: "Change the port",
   changeLocalPort: "Change the local port",
+  installSudoers: "Install sudoers file…",
   showLog: "Show log",
 };
 

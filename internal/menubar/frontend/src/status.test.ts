@@ -67,6 +67,26 @@ describe("statusRow", () => {
       },
     ],
     [
+      "openconnect missing",
+      { state: "error", lastError: "openconnect not found in $PATH or [/opt/homebrew/bin] (brew install openconnect ocproxy)" },
+      {
+        title: "dockprox couldn't start",
+        detail: "openconnect is not installed. Install it with: brew install openconnect ocproxy",
+        raw: "openconnect not found in $PATH or [/opt/homebrew/bin] (brew install openconnect ocproxy)",
+        actions: ["start", "showLog"],
+      },
+    ],
+    [
+      "tun needs sudoers",
+      { state: "error", lastError: 'upstream "vpn": tun mode needs passwordless sudo for openconnect, kill and route: run "dockprox tun install"' },
+      {
+        title: "dockprox couldn't start",
+        detail: "A VPN in tun mode needs the sudoers file, so openconnect can run with sudo.",
+        raw: 'upstream "vpn": tun mode needs passwordless sudo for openconnect, kill and route: run "dockprox tun install"',
+        actions: ["installSudoers", "showLog"],
+      },
+    ],
+    [
       "config error",
       { state: "error", lastError: "load config: upstreams.vpn: server: required" },
       {

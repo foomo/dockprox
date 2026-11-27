@@ -308,3 +308,9 @@ button.disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 .issues { flex: none; font-size: 11px; color: var(--secondary); display: inline-flex; align-items: center; gap: 2px; }
 .hosts-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-head .row-title .index { margin-right: 6px; }
+
+/* Sidebar footer and Settings rows */
+.sidebar { display: flex; flex-direction: column; }
+.version { margin-top: auto; padding: 12px 8px 0; color: var(--secondary); font-size: 11px; }
+label.grow { cursor: default; }
+.group-row label.grow + input.switch { flex: none; }
