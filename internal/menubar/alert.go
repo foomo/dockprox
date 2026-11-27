@@ -3,16 +3,12 @@ package menubar
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
 // alertMaxLen caps the raw error text an alert shows; the log has all of it.
 const alertMaxLen = 400
-
-// secretRefRe finds the op:// or keychain:// reference an error names.
-var secretRefRe = regexp.MustCompile(`\b(?:op|keychain)://[^\s:"']+`)
 
 // alert is the dialog for a failed menu action.
 type alert struct {
@@ -41,21 +37,16 @@ func failureAlert(action string, err error) (alert, bool) {
 	case FailPathDown:
 		return alert{}, false
 	case FailAppDataBlocked:
-		message = "macOS keeps Dockprox from 1Password's data. Give Dockprox Full Disk Access in " +
+		message = "macOS keeps Dockprox from " + f.Owner + "'s data. Give Dockprox Full Disk Access in " +
 			"System Settings → Privacy & Security, then quit and reopen it."
-		if strings.Contains(f.Detail, "op://") {
+		if strings.HasPrefix(f.Ref, "op:") {
 			message += " If it has access, turn on 1Password → Settings → Developer → Integrate with 1Password CLI."
 		}
 
 		return alert{title, message, true}, true
 	case FailSecret:
-		ref := secretRefRe.FindString(f.Detail)
-		if ref == "" {
-			return alert{title, "Dockprox couldn't read a secret.", false}, true
-		}
-
-		message = "Dockprox couldn't read " + ref + "."
-		if strings.HasPrefix(ref, "op:") {
+		message = "Dockprox couldn't read " + f.Ref + "."
+		if strings.HasPrefix(f.Ref, "op:") {
 			message += " Is 1Password unlocked?"
 		}
 

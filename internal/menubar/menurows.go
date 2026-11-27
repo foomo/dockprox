@@ -1,13 +1,11 @@
 package menubar
 
 import (
-	"errors"
+	"cmp"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/foomo/dockprox/pkg/config"
-	"github.com/foomo/dockprox/pkg/openconnect"
 	"github.com/foomo/dockprox/pkg/sshclient"
 )
 
@@ -158,7 +156,7 @@ func statusNotes(prev, cur Status) []note {
 		}
 
 		body := firstLine(t.Err.Error())
-		if strings.Contains(body, "address already in use") {
+		if Classify(t.Err).Kind == FailAddrInUse {
 			body = "The address is in use by another app."
 		}
 
@@ -168,16 +166,12 @@ func statusNotes(prev, cur Status) []note {
 	return append(notes, upstreamNotes(prev.Upstreams, cur.Upstreams)...)
 }
 
-// bindRe finds the address of a failed listen.
-var bindRe = regexp.MustCompile(`listen tcp (\S+): bind: address already in use`)
-
 // startReason words why Dockprox did not start, as Overview does.
 func startReason(err error) string {
-	if m := bindRe.FindStringSubmatch(err.Error()); m != nil {
-		return m[1] + " is already in use by another app."
-	}
-
-	if errors.Is(err, openconnect.ErrSudoers) {
+	switch f := Classify(err); f.Kind {
+	case FailAddrInUse:
+		return cmp.Or(f.Addr, "The address") + " is already in use by another app."
+	case FailTunNeedsSudo:
 		return "A VPN in tun mode needs the sudoers file. Install it in Dockprox."
 	}
 

@@ -1,5 +1,6 @@
 // Maps connections and paths to Overview's rows.
 import type {
+  Failure,
   ForwardView,
   HostKeyView,
   PathView,
@@ -7,7 +8,7 @@ import type {
   TunnelView,
   UpstreamView,
 } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
-import { installCommand, secretRef, typeLabels } from "./check";
+import { installCommand, typeLabels } from "./check";
 
 export type ConnAction = "connect" | "disconnect" | "start" | "stop" | "reviewHostKey" | "fix";
 
@@ -113,7 +114,7 @@ export function upstreamRow(u: Upstream, autoconnect: boolean, fromFile: boolean
 }
 
 // failureView words a connection's failure for the failure sheet.
-export function failureView(name: string, f: { kind: string; detail: string }): FailureView {
+export function failureView(name: string, f: Pick<Failure, "kind" | "detail" | "ref" | "owner">): FailureView {
   const v: FailureView = {
     title: `Couldn't connect ${name}`,
     message: "",
@@ -125,16 +126,15 @@ export function failureView(name: string, f: { kind: string; detail: string }): 
 
   switch (f.kind) {
     case "appDataBlocked": {
-      const op = f.detail.includes("op://");
-      const owner = op || f.detail.includes(".com.1password") ? "1Password" : "another app";
-      v.message = `macOS keeps Dockprox from ${owner}'s data${op ? ", so a secret can't be read" : ""}.`;
+      const op = !!f.ref?.startsWith("op:");
+      v.message = `macOS keeps Dockprox from ${f.owner || "another app"}'s data${op ? ", so a secret can't be read" : ""}.`;
       v.steps = ["Give Dockprox Full Disk Access.", "Quit and reopen Dockprox."];
       if (op) v.note = "Still failing? Turn on 1Password → Settings → Developer → Integrate with 1Password CLI.";
       v.fix = { kind: "openPrivacy", label: "Open Full Disk Access" };
       break;
     }
     case "secret": {
-      const ref = secretRef(f.detail);
+      const ref = f.ref;
       v.message = ref ? `Dockprox couldn't read ${ref}.` : "Dockprox couldn't read a secret.";
       v.steps = ref?.startsWith("op:") ? ["Unlock 1Password.", `Check the reference ${settings}.`] : [`Check the reference ${settings}.`];
       break;
@@ -257,7 +257,7 @@ export function pathRows(
 
 // tunnelRow shows a local port: a SOCKS5 or TCP listener.
 export function tunnelRow(
-  t: Pick<TunnelView, "listen" | "upstream" | "target" | "state" | "error" | "addr" | "held">,
+  t: Pick<TunnelView, "listen" | "upstream" | "target" | "state" | "error" | "failure" | "addr" | "held">,
   upstreams: Pick<UpstreamView, "name" | "state">[],
   fromFile: boolean,
 ): ConnRow {
@@ -272,7 +272,7 @@ export function tunnelRow(
   }
   if (t.held) return { ...row, state: "Stopped by you", action: { kind: "start", label: "Start" } };
   if (t.error) {
-    const inUse = /address already in use/.test(t.error);
+    const inUse = t.failure?.kind === "addrInUse";
     const addr = t.addr || t.listen;
     const failure: FailureView = {
       title: `Couldn't listen on ${addr}`,

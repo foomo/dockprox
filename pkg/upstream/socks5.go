@@ -3,6 +3,7 @@ package upstream
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -101,7 +102,7 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 		}
 
 		if resp[1] != 0x00 {
-			return nil, errors.Errorf("socks5 auth rejected (code %d)", resp[1])
+			return nil, fmt.Errorf("%w (code %d)", ErrSocks5AuthRejected, resp[1])
 		}
 	}
 
@@ -153,7 +154,7 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 	}
 
 	if head[1] != 0x00 {
-		return nil, errors.Errorf("socks5 connect failed: code %d", head[1])
+		return nil, &Socks5ReplyError{Code: head[1]}
 	}
 
 	switch head[3] {

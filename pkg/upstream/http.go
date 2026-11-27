@@ -102,7 +102,7 @@ func (d *HTTPDialer) Dial(ctx context.Context, hostPort string) (net.Conn, error
 	defer resp.Body.Close()
 
 	if resp.StatusCode/100 != 2 {
-		return nil, errors.Errorf("upstream CONNECT failed: %s", resp.Status)
+		return nil, &ConnectStatusError{Status: resp.Status}
 	}
 
 	ok = true

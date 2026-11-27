@@ -9,11 +9,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/foomo/dockprox/pkg/openconnect"
+	"github.com/foomo/dockprox/pkg/secret"
 )
 
 func TestFailureAlert(t *testing.T) {
-	blocked := errors.New("password: secret op://Employee/x/password: could not read secret: " +
-		"error initializing client: You are not currently signed in")
+	blocked := fmt.Errorf("password: %w", &secret.Error{
+		Ref: "op://Employee/x/password", Err: errors.New("could not read secret: error initializing client: You are not currently signed in"),
+	})
 
 	for _, tc := range []struct {
 		name    string
@@ -26,7 +28,7 @@ func TestFailureAlert(t *testing.T) {
 		{"cancel", fmt.Errorf("start: %w", context.Canceled), false, false, ""},
 		{"held down", openconnect.ErrDisconnected, false, false, ""},
 		{"app data", blocked, true, true, "Full Disk Access"},
-		{"secret", errors.New("password: secret op://Employee/x/password: item not found"), true, false, "couldn't read op://Employee/x/password. Is 1Password unlocked?"},
+		{"secret", fmt.Errorf("password: %w", &secret.Error{Ref: "op://Employee/x/password", Err: errors.New("item not found")}), true, false, "couldn't read op://Employee/x/password. Is 1Password unlocked?"},
 		{"other", errors.New("boom"), true, false, "boom"},
 		{"long", errors.New(strings.Repeat("x", alertMaxLen+10)), true, false, "…"},
 		{"long multi-byte", errors.New(strings.Repeat("x", alertMaxLen-1) + "→" + strings.Repeat("x", 10)), true, false, "…"},

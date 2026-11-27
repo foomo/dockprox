@@ -120,6 +120,24 @@ type process struct {
 // when it would have to start with autoconnect off.
 var ErrDisconnected = errors.New("openconnect: disconnected")
 
+// ErrExited is returned when openconnect exits before the tunnel is up,
+// typically a refused login; the error text has its output.
+var ErrExited = errors.New("openconnect exited")
+
+// ErrTunnelNotUp is returned when the tunnel does not come up in time.
+var ErrTunnelNotUp = errors.New("openconnect: tunnel not up")
+
+// ToolMissingError is returned when openconnect or ocproxy is not
+// installed.
+type ToolMissingError struct {
+	Name string
+	Dirs []string
+}
+
+func (e *ToolMissingError) Error() string {
+	return fmt.Sprintf("%s not found in $PATH or %v (brew install openconnect ocproxy)", e.Name, e.Dirs)
+}
+
 // New returns a Client for an openconnect upstream. The binaries are
 // resolved here so a missing install fails at startup, not on first use;
 // so does a missing sudoers line in tun mode.
@@ -433,7 +451,7 @@ func (c *Client) start(ctx context.Context) (*process, error) {
 	for {
 		select {
 		case <-p.done:
-			return nil, errors.Errorf("openconnect exited (%s): %s", cmd.ProcessState, out.String())
+			return nil, fmt.Errorf("%w (%s): %s", ErrExited, cmd.ProcessState, out.String())
 		case <-ctx.Done():
 			c.stop(p)
 			return nil, errors.Wrap(ctx.Err(), "openconnect")
@@ -442,7 +460,7 @@ func (c *Client) start(ctx context.Context) (*process, error) {
 			return nil, errors.New("openconnect: closed")
 		case <-deadline.C:
 			c.stop(p)
-			return nil, errors.Errorf("openconnect: tunnel not up after %s: %s", connectTimeout, out.String())
+			return nil, fmt.Errorf("%w after %s: %s", ErrTunnelNotUp, connectTimeout, out.String())
 		case <-tick.C:
 			if c.ready(ctx, p) {
 				p.up.Store(true)
@@ -735,7 +753,7 @@ func lookPath(name string) (string, error) {
 		return p, nil
 	}
 
-	return "", errors.Errorf("%s not found in $PATH or %v (brew install openconnect ocproxy)", name, searchDirs)
+	return "", &ToolMissingError{Name: name, Dirs: searchDirs}
 }
 
 // freePort returns a currently unused loopback port for ocproxy.

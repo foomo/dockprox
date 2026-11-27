@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/foomo/dockprox/pkg/openconnect"
+	"github.com/foomo/dockprox/pkg/secret"
 	"github.com/foomo/dockprox/pkg/sshclient"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"golang.org/x/crypto/ssh"
@@ -52,6 +53,10 @@ const (
 	FailProxyRefused = "proxyRefused"
 	// FailOffline: there is no network route at all.
 	FailOffline = "offline"
+	// FailAddrInUse: another app holds the local address; Addr names it.
+	FailAddrInUse = "addrInUse"
+	// FailConfig: the config file does not load.
+	FailConfig = "config"
 	// FailOther: none of the above; Detail has the raw text.
 	FailOther = "other"
 )
@@ -66,6 +71,15 @@ type Failure struct {
 	Detail string `json:"detail"`
 	// HostKey is set for FailHostKeyUnknown and FailHostKeyChanged.
 	HostKey *HostKeyView `json:"hostKey,omitempty"`
+	// Ref is the op:// or keychain:// reference that failed, if any.
+	Ref string `json:"ref,omitempty"`
+	// Owner is the app whose data macOS blocks, for FailAppDataBlocked:
+	// "1Password" or "another app".
+	Owner string `json:"owner,omitempty"`
+	// Addr is the local address in use, for FailAddrInUse.
+	Addr string `json:"addr,omitempty"`
+	// Status is the HTTP status of a refused CONNECT, for FailProxyRefused.
+	Status string `json:"status,omitempty"`
 }
 
 // HostKeyView is what the host-key review sheet shows.
@@ -81,11 +95,30 @@ type HostKeyView struct {
 	Source string `json:"source,omitempty"`
 }
 
-// Classify maps err to a Failure. Typed errors are matched with errors.Is
-// and errors.As; the rest by the text their package produces. An error it
-// does not recognize is FailOther.
+// Classify maps err to a Failure by the typed errors it wraps. Only text
+// from outside dockprox is matched: the op CLI's and a bastion's. An error
+// it does not recognize is FailOther.
 func Classify(err error) Failure {
 	f := Failure{Kind: classify(err), Detail: err.Error()}
+
+	if se, ok := errors.AsType[*secret.Error](err); ok && isSecretRef(se.Ref) {
+		f.Ref = se.Ref
+	}
+
+	if f.Kind == FailAppDataBlocked {
+		f.Owner = "another app"
+		if strings.HasPrefix(f.Ref, "op:") || strings.Contains(f.Detail, ".com.1password") {
+			f.Owner = "1Password"
+		}
+	}
+
+	if ce, ok := errors.AsType[*upstream.ConnectStatusError](err); ok {
+		f.Status = ce.Status
+	}
+
+	if oe, ok := errors.AsType[*net.OpError](err); ok && f.Kind == FailAddrInUse && oe.Addr != nil {
+		f.Addr = oe.Addr.String()
+	}
 
 	// The innermost via is the hop that failed.
 	for e := err; ; {
@@ -116,16 +149,22 @@ func Classify(err error) Failure {
 // classify returns err's kind. The order matters where kinds nest: a host
 // key error happens inside a handshake that also times out or fails auth.
 func classify(err error) string {
-	msg := err.Error()
-
 	var (
+		cfgErr  *configLoadError
 		unknown *sshclient.HostKeyUnknownError
 		changed *sshclient.HostKeyMismatchError
+		tool    *openconnect.ToolMissingError
+		secErr  *secret.Error
+		agent   *sshclient.AgentError
+		status  *upstream.ConnectStatusError
+		reply   *upstream.Socks5ReplyError
 		dnsErr  *net.DNSError
 		chanErr *ssh.OpenChannelError
 	)
 
 	switch {
+	case errors.As(err, &cfgErr):
+		return FailConfig
 	case errors.Is(err, sshclient.ErrDisconnected), errors.Is(err, openconnect.ErrDisconnected):
 		return FailPathDown
 	case errors.As(err, &unknown):
@@ -134,29 +173,31 @@ func classify(err error) string {
 		return FailHostKeyChanged
 	case errors.Is(err, openconnect.ErrSudoers):
 		return FailTunNeedsSudo
-	case strings.Contains(msg, "brew install openconnect"):
+	case errors.As(err, &tool):
 		return FailVPNToolMissing
-	case strings.Contains(msg, "openconnect exited"):
+	case errors.Is(err, openconnect.ErrExited):
 		return FailVPNLogin
-	case appDataBlocked(err, msg):
+	case appDataBlocked(err):
 		return FailAppDataBlocked
-	case strings.Contains(msg, "secret op://"), strings.Contains(msg, "secret keychain://"):
+	case errors.As(err, &secErr) && isSecretRef(secErr.Ref):
 		return FailSecret
-	case strings.Contains(msg, "dial agent "), strings.Contains(msg, "identityAgent: "):
+	case errors.As(err, &agent):
 		return FailAgentMissing
-	case strings.Contains(msg, "ssh: unable to authenticate"), strings.Contains(msg, "socks5 auth rejected"):
+	case strings.Contains(err.Error(), "ssh: unable to authenticate"), errors.Is(err, upstream.ErrSocks5AuthRejected):
 		return FailAuthRefused
-	case strings.Contains(msg, "upstream CONNECT failed: "):
+	case errors.As(err, &status):
 		return FailProxyRefused
+	case errors.Is(err, syscall.EADDRINUSE):
+		return FailAddrInUse
 	case errors.As(err, &dnsErr):
 		return FailDNS
 	case errors.As(err, &chanErr):
 		return openChannelKind(chanErr)
-	case errors.Is(err, syscall.ECONNREFUSED), strings.Contains(msg, "socks5 connect failed: code 5"):
+	case errors.Is(err, syscall.ECONNREFUSED), errors.As(err, &reply) && reply.Code == 5:
 		return FailRefused
 	case errors.Is(err, syscall.ENETUNREACH):
 		return FailOffline
-	case isTimeout(err), strings.Contains(msg, "tunnel not up after"):
+	case isTimeout(err), errors.Is(err, openconnect.ErrTunnelNotUp):
 		return FailTimeout
 	default:
 		return FailOther
@@ -167,15 +208,29 @@ func classify(err error) string {
 // op CLI then cannot reach the 1Password app and says it is not signed in;
 // the same text appears when the app's CLI integration is off. An agent
 // socket in another app's group container fails with a permission error.
-func appDataBlocked(err error, msg string) bool {
-	if strings.Contains(msg, "secret op://") && strings.Contains(msg, "not currently signed in") {
+func appDataBlocked(err error) bool {
+	if se, ok := errors.AsType[*secret.Error](err); ok &&
+		strings.HasPrefix(se.Ref, "op://") && strings.Contains(se.Err.Error(), "not currently signed in") {
 		return true
 	}
 
-	agent := strings.Contains(msg, "dial agent ") || strings.Contains(msg, "identityAgent: ")
+	ae, ok := errors.AsType[*sshclient.AgentError](err)
 
-	return agent && strings.Contains(msg, "/Group Containers/") && errors.Is(err, fs.ErrPermission)
+	return ok && strings.Contains(ae.Error(), "/Group Containers/") && errors.Is(err, fs.ErrPermission)
 }
+
+// isSecretRef reports a reference to a secret store, as opposed to a cmd:
+// reference, which may embed the secret and is never shown.
+func isSecretRef(ref string) bool {
+	return strings.HasPrefix(ref, "op://") || strings.HasPrefix(ref, "keychain://")
+}
+
+// configLoadError is a config file that does not load at Start.
+type configLoadError struct{ err error }
+
+func (e *configLoadError) Error() string { return "load config: " + e.err.Error() }
+
+func (e *configLoadError) Unwrap() error { return e.err }
 
 // openChannelKind classifies a bastion's refusal to open a channel to the
 // target by the dial error it reports.

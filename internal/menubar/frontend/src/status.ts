@@ -1,7 +1,7 @@
 // Maps the controller status to what the sidebar card and the Overview
 // status row show. Components only render the result.
-import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
-import { appDataBlocked, appDataMessage, secretMessage, secretRef } from "./check";
+import type { Failure, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
+import { appDataMessage, secretMessage } from "./check";
 
 export type Section = "overview" | "routes" | "connections" | "ports" | "chrome" | "logs" | "settings";
 
@@ -16,7 +16,7 @@ export const sections: { id: Section; label: string }[] = [
 ];
 
 // Status is the part of StatusView the mapping reads.
-export type Status = Pick<StatusView, "state" | "listenAddr" | "lastError" | "configError" | "appliedAt">;
+export type Status = Pick<StatusView, "state" | "listenAddr" | "lastError" | "lastFailure" | "configError" | "appliedAt">;
 
 export type Card = {
   title: string;
@@ -79,35 +79,44 @@ export function statusRow(s: Status | null, time: (iso: string) => string = form
         actions: ["start"],
       };
     case "error":
-      return startError(s.lastError ?? "", s.listenAddr ?? "");
+      return startError(s.lastFailure ?? { kind: "other", detail: s.lastError ?? "" }, s.listenAddr ?? "");
     default:
       return null;
   }
 }
 
 // startError explains why Start failed and offers the fix first.
-function startError(raw: string, listen: string): Row {
+function startError(f: Failure, listen: string): Row {
+  const raw = f.detail;
   const row: Row = { title: "Dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["start", "showLog"] };
 
-  if (raw.includes("brew install openconnect")) {
-    row.detail = "openconnect is not installed. Install it with: brew install openconnect ocproxy";
-  } else if (raw.includes("tun mode needs passwordless sudo")) {
-    row.detail = "A VPN in tun mode needs the sudoers file, so openconnect can run with sudo.";
-    row.actions = ["installSudoers", "showLog"];
-  } else if (/address already in use/.test(raw)) {
-    const addr = raw.match(/listen tcp (\S+): bind/)?.[1] ?? listen;
-    row.detail = addr ? `${addr} is already in use by another app.` : "The listen address is already in use by another app.";
-    row.actions = ["changePort", "start", "showLog"];
-  } else if (appDataBlocked(raw)) {
-    row.detail = appDataMessage(raw);
-    row.actions = ["openPrivacy", "start", "showLog"];
-  } else if (secretRef(raw)) {
-    row.detail = secretMessage(raw);
-  } else if (raw.startsWith("load config")) {
-    row.detail = "The config file has an error.";
-  } else {
-    row.detail = raw.split("\n")[0] || "An unknown error stopped it.";
-    row.raw = undefined;
+  switch (f.kind) {
+    case "vpnToolMissing":
+      row.detail = "openconnect is not installed. Install it with: brew install openconnect ocproxy";
+      break;
+    case "tunNeedsSudo":
+      row.detail = "A VPN in tun mode needs the sudoers file, so openconnect can run with sudo.";
+      row.actions = ["installSudoers", "showLog"];
+      break;
+    case "addrInUse": {
+      const addr = f.addr || listen;
+      row.detail = addr ? `${addr} is already in use by another app.` : "The listen address is already in use by another app.";
+      row.actions = ["changePort", "start", "showLog"];
+      break;
+    }
+    case "appDataBlocked":
+      row.detail = appDataMessage(f);
+      row.actions = ["openPrivacy", "start", "showLog"];
+      break;
+    case "secret":
+      row.detail = secretMessage(f.ref);
+      break;
+    case "config":
+      row.detail = "The config file has an error.";
+      break;
+    default:
+      row.detail = raw.split("\n")[0] || "An unknown error stopped it.";
+      row.raw = undefined;
   }
 
   return row;

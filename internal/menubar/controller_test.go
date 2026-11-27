@@ -267,7 +267,8 @@ func TestController_InvalidConfigReachesError(t *testing.T) {
 	err := ctrl.Start()
 	require.Error(t, err)
 	assert.Equal(t, menubar.StateError, ctrl.Snapshot().State)
-	assert.Error(t, ctrl.Snapshot().LastError)
+	require.Error(t, ctrl.Snapshot().LastError)
+	assert.Equal(t, menubar.FailConfig, menubar.Classify(ctrl.Snapshot().LastError).Kind)
 }
 
 func TestController_SubscribeReceivesStateChanges(t *testing.T) {

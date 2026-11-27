@@ -86,6 +86,18 @@ func Check(s string) error { return Default().Check(s) }
 // Resolve calls Default().Resolve.
 func Resolve(ctx context.Context, s string) (string, error) { return Default().Resolve(ctx, s) }
 
+// Error is a secret reference that could not be checked or resolved.
+type Error struct {
+	// Ref is the reference, which names where the secret lives, not the
+	// secret.
+	Ref string
+	Err error
+}
+
+func (e *Error) Error() string { return "secret " + e.Ref + ": " + e.Err.Error() }
+
+func (e *Error) Unwrap() error { return e.Err }
+
 // Check reports whether s can be resolved on this machine: it parses the
 // reference and finds the tool it needs, without running it, so it does not
 // trigger an unlock prompt. Literals and enabled cmd: always pass.
@@ -96,7 +108,7 @@ func (r *Resolver) Check(s string) error {
 	}
 
 	if _, err := r.lookPath(args[0]); err != nil {
-		return fmt.Errorf("secret %s: %w", s, err)
+		return &Error{Ref: s, Err: err}
 	}
 
 	return nil
@@ -136,8 +148,7 @@ func (r *Resolver) Resolve(ctx context.Context, s string) (string, error) {
 		return v, nil
 	})
 	if err != nil {
-		// The reference names where the secret lives, not the secret.
-		return "", fmt.Errorf("secret %s: %w", s, err)
+		return "", &Error{Ref: s, Err: err}
 	}
 
 	return out.(string), nil //nolint:forcetypeassert // the func returns a string

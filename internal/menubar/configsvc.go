@@ -97,8 +97,10 @@ type AppliedItem struct {
 
 // StatusView is the payload of status and the result of Status.
 type StatusView struct {
-	State       string   `json:"state"`
+	State string `json:"state"`
+	// LastError is why the last start failed; LastFailure classifies it.
 	LastError   string   `json:"lastError,omitempty"`
+	LastFailure *Failure `json:"lastFailure,omitempty"`
 	ConfigError string   `json:"configError,omitempty"`
 	LastApply   *Applied `json:"lastApply,omitempty"`
 	// AppliedAt is when the running config was applied, by Start or a
@@ -153,7 +155,9 @@ type TunnelView struct {
 	Target   string `json:"target,omitempty"`
 	// State is a TunnelState name; empty when FromFile.
 	State string `json:"state,omitempty"`
-	Error string `json:"error,omitempty"`
+	// Error is the last failed bind; Failure classifies it.
+	Error   string   `json:"error,omitempty"`
+	Failure *Failure `json:"failure,omitempty"`
 	// Addr is the bound address while listening.
 	Addr string `json:"addr,omitempty"`
 	// Held is set while the user keeps it stopped.
@@ -482,7 +486,8 @@ func (s *ConfigService) statusView(st Status) StatusView {
 	}
 
 	if st.LastError != nil {
-		v.LastError = st.LastError.Error()
+		f := Classify(st.LastError)
+		v.LastError, v.LastFailure = st.LastError.Error(), &f
 	}
 
 	if st.ConfigError != nil {
@@ -524,7 +529,8 @@ func (s *ConfigService) statusView(st Status) StatusView {
 	for _, t := range st.Tunnels {
 		tv := TunnelView{Listen: t.Name, Upstream: t.Upstream, Target: t.Target, State: t.State.String(), Addr: t.Addr, Held: t.Held}
 		if t.Err != nil {
-			tv.Error = t.Err.Error()
+			f := Classify(t.Err)
+			tv.Error, tv.Failure = t.Err.Error(), &f
 		}
 
 		v.Tunnels = append(v.Tunnels, tv)

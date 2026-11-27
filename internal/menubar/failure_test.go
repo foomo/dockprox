@@ -19,6 +19,7 @@ import (
 	"github.com/foomo/dockprox/internal/menubar"
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/openconnect"
+	"github.com/foomo/dockprox/pkg/secret"
 	"github.com/foomo/dockprox/pkg/sshclient"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/stretchr/testify/assert"
@@ -201,24 +202,30 @@ func TestClassify(t *testing.T) {
 			// As logged by the menubar app with app data access off.
 			ref := "op://Employee/jr3g6ph33hutfmk7ddmflyn46q/password"
 
-			return &upstream.ViaError{Name: "manor", Err: fmt.Errorf("password: secret %s: %w", ref, errors.New(
-				"could not read secret '"+ref+"': error initializing client: You are not currently signed in. "+
-					"Please run `op signin --help` for instructions: exit status 1"))}
+			return &upstream.ViaError{Name: "manor", Err: fmt.Errorf("password: %w", &secret.Error{Ref: ref, Err: errors.New(
+				"could not read secret '" + ref + "': error initializing client: You are not currently signed in. " +
+					"Please run `op signin --help` for instructions: exit status 1")})}
 		}, menubar.FailAppDataBlocked, "manor"},
 		{"secret", func(*testing.T) error {
-			return errors.New("password: secret op://work/vpn/password: exit status 1")
+			return fmt.Errorf("password: %w", &secret.Error{Ref: "op://work/vpn/password", Err: errors.New("exit status 1")})
 		}, menubar.FailSecret, ""},
 		{"keychain secret", func(*testing.T) error {
-			return errors.New("password: secret keychain://vpn/me: exit status 44")
+			return fmt.Errorf("password: %w", &secret.Error{Ref: "keychain://vpn/me", Err: errors.New("exit status 44")})
 		}, menubar.FailSecret, ""},
+		{"cmd secret is not shown", func(*testing.T) error {
+			return &secret.Error{Ref: "cmd:echo hunter2", Err: errors.New("exit status 1")}
+		}, menubar.FailOther, ""},
 		{"vpn login", func(*testing.T) error {
 			// openconnect.Client's error for an early exit; producing it
 			// needs the package's re-exec test binary.
-			return errors.New("openconnect exited (exit status 1): POST https://vpn.example.com/ | Login failed.")
+			return fmt.Errorf("%w (exit status 1): POST https://vpn.example.com/ | Login failed.", openconnect.ErrExited)
 		}, menubar.FailVPNLogin, ""},
 		{"vpn tool missing", func(*testing.T) error {
-			return errors.New("openconnect not found in $PATH or [/opt/homebrew/bin /usr/local/bin] (brew install openconnect ocproxy)")
+			return &openconnect.ToolMissingError{Name: "openconnect", Dirs: []string{"/opt/homebrew/bin"}}
 		}, menubar.FailVPNToolMissing, ""},
+		{"vpn tunnel not up", func(*testing.T) error {
+			return fmt.Errorf("%w after 90s: ", openconnect.ErrTunnelNotUp)
+		}, menubar.FailTimeout, ""},
 		{"tun needs sudo", func(*testing.T) error {
 			return &upstream.ViaError{Name: "corp-vpn", Err: fmt.Errorf("%w: run \"dockprox tun install\"", openconnect.ErrSudoers)}
 		}, menubar.FailTunNeedsSudo, "corp-vpn"},
@@ -268,6 +275,27 @@ func TestClassify(t *testing.T) {
 
 			return err
 		}, menubar.FailProxyRefused, ""},
+		{"socks5 auth rejected", func(t *testing.T) error {
+			t.Helper()
+
+			return socks5Err(t, []byte{0x05, 0x02}, []byte{0x01, 0x01})
+		}, menubar.FailAuthRefused, ""},
+		{"socks5 refused", func(t *testing.T) error {
+			t.Helper()
+
+			return socks5Err(t, []byte{0x05, 0x00}, []byte{0x05, 0x05, 0x00, 0x01})
+		}, menubar.FailRefused, ""},
+		{"address in use", func(t *testing.T) error {
+			t.Helper()
+
+			ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+
+			_, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp", ln.Addr().String())
+
+			return fmt.Errorf("server: %w", err)
+		}, menubar.FailAddrInUse, ""},
 		{"offline", func(*testing.T) error {
 			return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ENETUNREACH)}
 		}, menubar.FailOffline, ""},
@@ -285,6 +313,70 @@ func TestClassify(t *testing.T) {
 			assert.Equal(t, err.Error(), f.Detail)
 		})
 	}
+}
+
+// socks5Err dials through a fake SOCKS5 upstream that answers the greeting
+// with hello and the next request with reply.
+func socks5Err(t *testing.T, hello, reply []byte) error {
+	t.Helper()
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+
+		buf := make([]byte, 512)
+		_, _ = c.Read(buf)
+		_, _ = c.Write(hello)
+		_, _ = c.Read(buf)
+		_, _ = c.Write(reply)
+		_, _ = c.Read(buf)
+	}()
+
+	u := config.Upstream{Type: config.UpstreamSocks5, Addr: ln.Addr().String()}
+	if hello[1] == 0x02 {
+		u.Auth = &config.UpstreamAuth{Username: "u", Password: "p"}
+	}
+
+	_, err = upstream.NewSocks5("s", u).Dial(t.Context(), "example.com:443")
+
+	return err
+}
+
+func TestClassify_Fields(t *testing.T) {
+	op := menubar.Classify(fmt.Errorf("password: %w", &secret.Error{
+		Ref: "op://work/vpn/password", Err: errors.New("You are not currently signed in."),
+	}))
+	assert.Equal(t, menubar.FailAppDataBlocked, op.Kind)
+	assert.Equal(t, "op://work/vpn/password", op.Ref)
+	assert.Equal(t, "1Password", op.Owner)
+
+	kc := menubar.Classify(&secret.Error{Ref: "keychain://vpn/me", Err: errors.New("exit status 44")})
+	assert.Equal(t, "keychain://vpn/me", kc.Ref)
+	assert.Empty(t, kc.Owner)
+
+	assert.Empty(t, menubar.Classify(&secret.Error{Ref: "cmd:echo hunter2", Err: errors.New("x")}).Ref)
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	_, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp", ln.Addr().String())
+	require.Error(t, err)
+
+	proxy := menubar.Classify(fmt.Errorf("dial: %w", &upstream.ConnectStatusError{Status: "407 Proxy Authentication Required"}))
+	assert.Equal(t, menubar.FailProxyRefused, proxy.Kind)
+	assert.Equal(t, "407 Proxy Authentication Required", proxy.Status)
+
+	inUse := menubar.Classify(err)
+	assert.Equal(t, menubar.FailAddrInUse, inUse.Kind)
+	assert.Equal(t, ln.Addr().String(), inUse.Addr)
 }
 
 func TestClassify_HostKey(t *testing.T) {

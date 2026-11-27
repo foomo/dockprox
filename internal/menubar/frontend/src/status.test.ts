@@ -44,7 +44,7 @@ describe("statusRow", () => {
     ],
     [
       "port in use",
-      { state: "error", listenAddr: listen, lastError: portInUse },
+      { state: "error", listenAddr: listen, lastError: portInUse, lastFailure: { kind: "addrInUse", detail: portInUse, addr: listen } },
       {
         title: "Dockprox couldn't start",
         detail: `${listen} is already in use by another app.`,
@@ -54,7 +54,7 @@ describe("statusRow", () => {
     ],
     [
       "openconnect missing",
-      { state: "error", lastError: "openconnect not found in $PATH or [/opt/homebrew/bin] (brew install openconnect ocproxy)" },
+      { state: "error", lastFailure: { kind: "vpnToolMissing", detail: "openconnect not found in $PATH or [/opt/homebrew/bin] (brew install openconnect ocproxy)" } },
       {
         title: "Dockprox couldn't start",
         detail: "openconnect is not installed. Install it with: brew install openconnect ocproxy",
@@ -64,7 +64,7 @@ describe("statusRow", () => {
     ],
     [
       "tun needs sudoers",
-      { state: "error", lastError: 'upstream "vpn": tun mode needs passwordless sudo for openconnect, kill and route: run "dockprox tun install"' },
+      { state: "error", lastFailure: { kind: "tunNeedsSudo", detail: 'upstream "vpn": tun mode needs passwordless sudo for openconnect, kill and route: run "dockprox tun install"' } },
       {
         title: "Dockprox couldn't start",
         detail: "A VPN in tun mode needs the sudoers file, so openconnect can run with sudo.",
@@ -74,7 +74,7 @@ describe("statusRow", () => {
     ],
     [
       "config error",
-      { state: "error", lastError: "load config: upstreams.vpn: server: required" },
+      { state: "error", lastFailure: { kind: "config", detail: "load config: upstreams.vpn: server: required" } },
       {
         title: "Dockprox couldn't start",
         detail: "The config file has an error.",
@@ -84,7 +84,7 @@ describe("statusRow", () => {
     ],
     [
       "1Password secret",
-      { state: "error", lastError: 'upstream "vpn": secret op://work/vpn/password: exit status 1' },
+      { state: "error", lastFailure: { kind: "secret", detail: 'upstream "vpn": secret op://work/vpn/password: exit status 1', ref: "op://work/vpn/password" } },
       {
         title: "Dockprox couldn't start",
         detail: "Dockprox couldn't read op://work/vpn/password. Is 1Password unlocked?",
@@ -94,7 +94,15 @@ describe("statusRow", () => {
     ],
     [
       "1Password app unreachable",
-      { state: "error", lastError: "upstream \"vpn\": password: secret op://work/vpn/password: could not read secret 'op://work/vpn/password': error initializing client: You are not currently signed in. Please run `op signin --help` for instructions: exit status 1" },
+      {
+        state: "error",
+        lastFailure: {
+          kind: "appDataBlocked",
+          detail: "upstream \"vpn\": password: secret op://work/vpn/password: could not read secret 'op://work/vpn/password': error initializing client: You are not currently signed in. Please run `op signin --help` for instructions: exit status 1",
+          ref: "op://work/vpn/password",
+          owner: "1Password",
+        },
+      },
       {
         title: "Dockprox couldn't start",
         detail:
@@ -105,7 +113,7 @@ describe("statusRow", () => {
     ],
     [
       "keychain secret",
-      { state: "error", lastError: "secret keychain://vpn/me: not found" },
+      { state: "error", lastFailure: { kind: "secret", detail: "secret keychain://vpn/me: not found", ref: "keychain://vpn/me" } },
       {
         title: "Dockprox couldn't start",
         detail: "Dockprox couldn't read keychain://vpn/me.",

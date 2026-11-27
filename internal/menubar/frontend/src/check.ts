@@ -1,6 +1,7 @@
 // Maps Check a host's route, progress and result to what Overview shows.
 import type {
   CheckProgress,
+  Failure,
   HostKeyView,
   RouteResult,
   TestResult,
@@ -172,36 +173,19 @@ export function knownHostsRemoveCommand(hk: Pick<HostKeyView, "host" | "port" | 
   return `ssh-keygen -R ${shellQuote(host)} -f ${shellQuote(file)}`;
 }
 
-// secretRef returns the op:// or keychain:// reference an error names.
-export function secretRef(raw: string): string | undefined {
-  return raw.match(/\b(?:op|keychain):\/\/[^\s:"']+/)?.[0];
-}
-
-// appDataBlocked reports an error macOS's app data protection causes: op
-// cannot reach the 1Password app, or an agent socket in another app's
-// group container is denied. The backend's Classify matches the same.
-export function appDataBlocked(raw: string): boolean {
-  return (
-    (/secret op:\/\//.test(raw) && raw.includes("not currently signed in")) ||
-    (/\/Group Containers\//.test(raw) && /permission denied|operation not permitted/.test(raw))
-  );
-}
-
 // appDataMessage says how to allow Dockprox another app's data: Full Disk
 // Access, since macOS does not keep the narrower "data from other apps"
 // grant for an ad-hoc signature. op also reports "not signed in" when
 // 1Password's CLI integration is off.
-export function appDataMessage(raw: string): string {
-  const op = raw.includes("op://");
-  const owner = op || raw.includes(".com.1password") ? "1Password" : "another app";
-  const m = `macOS keeps Dockprox from ${owner}'s data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it.`;
+export function appDataMessage(f: Pick<Failure, "owner" | "ref">): string {
+  const op = !!f.ref?.startsWith("op:");
+  const m = `macOS keeps Dockprox from ${f.owner || "another app"}'s data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it.`;
 
   return op ? `${m} If it has access, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.` : m;
 }
 
 // secretMessage says which secret could not be read.
-export function secretMessage(raw: string): string {
-  const ref = secretRef(raw);
+export function secretMessage(ref?: string): string {
   if (!ref) return "Dockprox couldn't read a secret.";
 
   return `Dockprox couldn't read ${ref}.${ref.startsWith("op:") ? " Is 1Password unlocked?" : ""}`;
@@ -262,11 +246,11 @@ export function resultView(res: TestResult): ResultView {
       v.steps = ["openConnections", "testAgain"];
       break;
     case "appDataBlocked":
-      v.message = appDataMessage(f.detail);
+      v.message = appDataMessage(f);
       v.steps = ["openPrivacy", "testAgain"];
       break;
     case "secret":
-      v.message = secretMessage(f.detail);
+      v.message = secretMessage(f.ref);
       v.steps = ["openConnections", "testAgain"];
       break;
     case "agentMissing":
@@ -297,7 +281,7 @@ export function resultView(res: TestResult): ResultView {
       v.steps = ["testAgain", "checkPort"];
       break;
     case "proxyRefused":
-      v.message = `${hop} refused: ${f.detail.replace(/^.*upstream CONNECT failed: /, "")}.`;
+      v.message = `${hop} refused: ${f.status || f.detail}.`;
       v.steps = ["openConnections", "testAgain"];
       break;
     case "offline":

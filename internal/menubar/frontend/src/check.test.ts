@@ -134,17 +134,17 @@ describe("resultView", () => {
     ["authRefused", {}, "bastion refused the login.", ["openConnections", "testAgain"]],
     [
       "appDataBlocked",
-      { detail: "identityAgent: stat /Users/me/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock: operation not permitted" },
+      { detail: "identityAgent: stat /Users/me/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock: operation not permitted", owner: "1Password" },
       "macOS keeps Dockprox from 1Password's data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it.",
       ["openPrivacy", "testAgain"],
     ],
     [
       "appDataBlocked",
-      { detail: "password: secret op://Employee/x/password: … You are not currently signed in. …" },
+      { detail: "password: secret op://Employee/x/password: … You are not currently signed in. …", ref: "op://Employee/x/password", owner: "1Password" },
       "macOS keeps Dockprox from 1Password's data. Give Dockprox Full Disk Access in System Settings → Privacy & Security, then quit and reopen it. If it has access, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
       ["openPrivacy", "testAgain"],
     ],
-    ["secret", { detail: "password: secret op://work/vpn/password: exit status 1" }, "Dockprox couldn't read op://work/vpn/password. Is 1Password unlocked?", ["openConnections", "testAgain"]],
+    ["secret", { detail: "password: secret op://work/vpn/password: exit status 1", ref: "op://work/vpn/password" }, "Dockprox couldn't read op://work/vpn/password. Is 1Password unlocked?", ["openConnections", "testAgain"]],
     ["agentMissing", {}, "No SSH agent answered for bastion. Is 1Password running?", ["openConnections", "testAgain"]],
     ["vpnLogin", { hop: "corp-vpn" }, "corp-vpn login failed.", ["openConnections", "testAgain"]],
     ["vpnToolMissing", {}, "openconnect is not installed.", ["copyInstall", "testAgain"]],
@@ -152,7 +152,7 @@ describe("resultView", () => {
     ["refused", {}, "myregistry.azurecr.io:443 refused the connection.", ["checkPort", "testAgain"]],
     ["timeout", { hop: "bastion" }, "Timed out connecting bastion after 15 s.", ["testAgain", "checkPort"]],
     ["timeout", {}, "Timed out reaching myregistry.azurecr.io:443 via bastion after 15 s.", ["testAgain", "checkPort"]],
-    ["proxyRefused", { detail: "upstream CONNECT failed: 407 Proxy Authentication Required" }, "bastion refused: 407 Proxy Authentication Required.", ["openConnections", "testAgain"]],
+    ["proxyRefused", { detail: "upstream CONNECT failed: 407 Proxy Authentication Required", status: "407 Proxy Authentication Required" }, "bastion refused: 407 Proxy Authentication Required.", ["openConnections", "testAgain"]],
     ["offline", {}, "Your Mac seems to be offline.", ["testAgain"]],
     ["other", { detail: "boom\nmore" }, "Not reachable: boom.", ["testAgain", "showLog"]],
   ])("%s %j", (kind, extra, message, steps) => {
@@ -211,7 +211,7 @@ describe("upstreamRow", () => {
 
   test("a failure macOS causes opens Full Disk Access", () => {
     const detail = "secret op://v/i/f: not currently signed in";
-    const row = upstreamRow({ ...u, state: "disconnected", failure: { kind: "appDataBlocked", detail } }, true, false);
+    const row = upstreamRow({ ...u, state: "disconnected", failure: { kind: "appDataBlocked", detail, ref: "op://v/i/f", owner: "1Password" } }, true, false);
     expect(row.failure).toEqual({
       title: "Couldn't connect bastion",
       message: "macOS keeps Dockprox from 1Password's data, so a secret can't be read.",
@@ -290,7 +290,7 @@ describe("tunnelRow", () => {
     ["from file", {}, true, "—", undefined, false],
     ["listening", { state: "listening", addr: "127.0.0.1:1080" }, false, "Listening on 127.0.0.1:1080", "Stop", false],
     ["held", { held: true, upstream: "bastion" }, false, "Stopped by you", "Start", false],
-    ["in use", { error: "listen tcp 127.0.0.1:1080: bind: address already in use" }, false, "Address in use", "Fix…", true],
+    ["in use", { error: "listen tcp 127.0.0.1:1080: bind: address already in use", failure: { kind: "addrInUse", detail: "", addr: "127.0.0.1:1080" } }, false, "Address in use", "Fix…", true],
     ["other bind error", { error: "permission denied" }, false, "Couldn't listen", "Try again", true],
     ["waits", { upstream: "bastion" }, false, "Waits for bastion", "Connect bastion", false],
     ["stopped", {}, false, "Stopped", "Start", false],
@@ -322,13 +322,13 @@ describe("knownHostsRemoveCommand", () => {
 
 describe("failureView", () => {
   test.each<[string, string, string, number, string]>([
-    ["secret", "password: secret op://work/vpn/password: exit status 1", "Dockprox couldn't read op://work/vpn/password.", 2, "retry"],
+    ["secret", "op://work/vpn/password", "Dockprox couldn't read op://work/vpn/password.", 2, "retry"],
     ["tunNeedsSudo", "", "vpn runs in tun mode, which needs the sudoers file.", 1, "installSudoers"],
     ["vpnToolMissing", "", "openconnect is not installed.", 1, "copyInstall"],
     ["timeout", "dial: i/o timeout", "vpn did not answer in time.", 0, "retry"],
     ["other", "boom\nmore", "boom", 0, "retry"],
   ])("%s", (kind, detail, message, steps, fix) => {
-    const v = failureView("vpn", { kind, detail });
+    const v = failureView("vpn", kind === "secret" ? { kind, detail: "", ref: detail } : { kind, detail });
     expect(v.title).toBe("Couldn't connect vpn");
     expect(v.message).toBe(message);
     expect(v.steps).toHaveLength(steps);

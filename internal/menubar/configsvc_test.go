@@ -505,6 +505,8 @@ func TestConfigService_StatusStoppedInvalidFile(t *testing.T) {
 
 	assert.Equal(t, "error", v.State)
 	assert.Equal(t, "load config: boom", v.LastError)
+	require.NotNil(t, v.LastFailure)
+	assert.Equal(t, "load config: boom", v.LastFailure.Detail)
 	assert.False(t, v.FromFile)
 	assert.Empty(t, v.Upstreams)
 	assert.NotNil(t, v.Upstreams)
@@ -543,7 +545,8 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 	assert.Equal(t, []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}}, v.Forwards)
 	assert.Equal(t, []menubar.ProxyView{{Name: "sock", Type: "socks5", Addr: "127.0.0.1:1090"}}, v.Proxies)
 	assert.Equal(t, []menubar.TunnelView{
-		{Listen: "127.0.0.1:1081", Upstream: "bastion", State: "stopped", Error: "address in use"},
+		{Listen: "127.0.0.1:1081", Upstream: "bastion", State: "stopped", Error: "address in use",
+			Failure: &menubar.Failure{Kind: menubar.FailOther, Detail: "address in use"}},
 		{Listen: "127.0.0.1:1082", State: "listening", Addr: "127.0.0.1:1082"},
 		{Listen: "127.0.0.1:1083", State: "stopped", Held: true},
 	}, v.Tunnels)

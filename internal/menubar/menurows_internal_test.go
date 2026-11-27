@@ -2,6 +2,8 @@ package menubar
 
 import (
 	"errors"
+	"fmt"
+	"net"
 	"slices"
 	"testing"
 	"time"
@@ -141,9 +143,30 @@ func TestUpstreamNotes(t *testing.T) {
 	}
 }
 
+// addrInUse returns an address another listener holds and the error of
+// a second listen on it.
+func addrInUse(t *testing.T) (string, error) {
+	t.Helper()
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = ln.Close() })
+
+	_, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp", ln.Addr().String())
+	if err == nil {
+		t.Fatal("second listen succeeded")
+	}
+
+	return ln.Addr().String(), err
+}
+
 func TestStatusNotes(t *testing.T) {
 	now := time.Now()
 	running := Status{State: StateRunning}
+	inUseAddr, inUse := addrInUse(t)
 
 	for _, tc := range []struct {
 		name      string
@@ -153,8 +176,8 @@ func TestStatusNotes(t *testing.T) {
 		{
 			"start failed on a taken port",
 			Status{State: StateStarting},
-			Status{State: StateError, LastError: errors.New("listen tcp 127.0.0.1:8888: bind: address already in use")},
-			[]string{"dockprox-start", noteAlert, "Dockprox couldn't start", "127.0.0.1:8888 is already in use by another app."},
+			Status{State: StateError, LastError: fmt.Errorf("server: %w", inUse)},
+			[]string{"dockprox-start", noteAlert, "Dockprox couldn't start", inUseAddr + " is already in use by another app."},
 		},
 		{
 			"config not applied",
@@ -173,7 +196,7 @@ func TestStatusNotes(t *testing.T) {
 		{
 			"port taken",
 			running,
-			Status{State: StateRunning, Tunnels: []TunnelStatus{{Name: "127.0.0.1:5432", Err: errors.New("listen tcp 127.0.0.1:5432: bind: address already in use")}}},
+			Status{State: StateRunning, Tunnels: []TunnelStatus{{Name: "127.0.0.1:5432", Err: inUse}}},
 			[]string{"port-127.0.0.1:5432", noteAlert, "Couldn't listen on 127.0.0.1:5432", "The address is in use by another app."},
 		},
 	} {

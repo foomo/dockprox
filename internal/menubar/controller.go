@@ -382,7 +382,7 @@ func (c *ProxyController) Start() error {
 
 	cfg, err := config.LoadFile(c.cfgPath)
 	if err != nil {
-		err = errors.Wrap(err, "load config")
+		err = &configLoadError{err: err}
 		c.fail(g, err)
 
 		return err
