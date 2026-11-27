@@ -69,6 +69,8 @@ type Client struct {
 	// so calls that queued on mu behind that dial can share its answer.
 	lastErr   error
 	lastErrAt time.Time
+	// failed mirrors lastErr for LastError, which must not wait on mu.
+	failed atomic.Pointer[error]
 
 	// state lives outside mu because State() is called from the menubar UI
 	// thread while Get may be holding mu for the length of a handshake —
@@ -111,6 +113,17 @@ func NewClient(t *Target) *Client {
 // handshake.
 func (c *Client) State() ConnState {
 	return ConnState(c.state.Load())
+}
+
+// LastError returns the error of the last failed dial, or nil when none
+// failed since the last successful dial or Down. A cancelled dial records
+// nothing. It takes no lock.
+func (c *Client) LastError() error {
+	if p := c.failed.Load(); p != nil {
+		return *p
+	}
+
+	return nil
 }
 
 // MarkConnecting publishes ConnConnecting without touching the connection,
@@ -218,7 +231,7 @@ func (c *Client) Down() {
 		c.cli = nil
 	}
 
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(ConnUnknown)
 }
 
@@ -307,19 +320,20 @@ func (c *Client) get(ctx context.Context, explicit bool) (*ssh.Client, error) {
 	log.Debug("ssh dial done", "addr", addr, "dur", time.Since(start), "err", err)
 
 	if err != nil {
-		c.setState(ConnDisconnected)
-
 		// A cancelled caller (or a Down) says nothing about the upstream,
 		// so its error must not be handed to the calls queued behind it.
+		// It is recorded before the state change so observers see both.
 		if dctx.Err() == nil {
-			c.lastErr, c.lastErrAt = err, time.Now()
+			c.setLastErr(err)
 		}
+
+		c.setState(ConnDisconnected)
 
 		return nil, err
 	}
 
 	c.cli, c.conn = cli, conn
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(ConnConnected)
 
 	go c.watch(cli, conn)
@@ -424,6 +438,17 @@ func (c *Client) setAbort(cancel context.CancelFunc) bool {
 	c.abort = cancel
 
 	return true
+}
+
+// setLastErr records the outcome of a dial. Callers hold mu.
+func (c *Client) setLastErr(err error) {
+	c.lastErr, c.lastErrAt = err, time.Now()
+
+	if err == nil {
+		c.failed.Store(nil)
+	} else {
+		c.failed.Store(&err)
+	}
 }
 
 func (c *Client) setState(s ConnState) {

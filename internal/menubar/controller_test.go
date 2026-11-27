@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -703,6 +704,30 @@ func TestController_ConnectDisconnectUpstream(t *testing.T) {
 	waitUpstreamConn(t, ctrl, "jump", sshclient.ConnConnected)
 
 	require.Error(t, ctrl.ConnectUpstream("does-not-exist"))
+}
+
+func TestController_UpstreamStatusCarriesConnectError(t *testing.T) {
+	dir := t.TempDir()
+	sshAddr, _ := startTestSSHServer(t)
+	cfg := writeReachableTunnelConfig(t, dir, sshAddr, "SHA256:"+strings.Repeat("A", 43), freePort(t))
+	ctrl := menubar.New(cfg, newTestLogger())
+
+	t.Cleanup(func() { _ = ctrl.Stop() })
+
+	require.NoError(t, ctrl.Start())
+	waitUntil(t, menubar.StateRunning, ctrl)
+
+	require.NoError(t, ctrl.ConnectUpstream("jump"))
+	waitUpstreamConn(t, ctrl, "jump", sshclient.ConnDisconnected)
+
+	us := ctrl.Snapshot().Upstreams
+	require.Len(t, us, 1)
+	require.Error(t, us[0].Err)
+	assert.Contains(t, us[0].Err.Error(), "host key")
+
+	require.NoError(t, ctrl.DisconnectUpstream("jump"))
+	waitUpstreamConn(t, ctrl, "jump", sshclient.ConnUnknown)
+	assert.NoError(t, ctrl.Snapshot().Upstreams[0].Err)
 }
 
 func TestController_DisconnectUpstreamStopsPinnedTunnel(t *testing.T) {

@@ -118,6 +118,9 @@ func (d *SSHDialer) Close() error { return d.cli.Close() }
 // client. Passive — see sshclient.Client.State.
 func (d *SSHDialer) State() sshclient.ConnState { return d.cli.State() }
 
+// LastError returns the error of the last failed connect, or nil.
+func (d *SSHDialer) LastError() error { return d.cli.LastError() }
+
 // OnStateChange registers fn to run whenever State changes. See
 // sshclient.Client.OnStateChange for the calling constraints.
 func (d *SSHDialer) OnStateChange(fn func()) { d.cli.OnStateChange(fn) }

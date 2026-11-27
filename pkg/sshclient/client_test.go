@@ -784,3 +784,55 @@ func TestClient_UpWithDoneContextKeepsHold(t *testing.T) {
 		t.Fatalf("Get after a cancelled Up: err=%v, want ErrDisconnected (hold kept)", err)
 	}
 }
+
+func TestClient_LastError(t *testing.T) {
+	addr, hostFP := startHandshakeOnlyServer(t)
+	tgt := testTarget(t, addr, "SHA256:wrong")
+	c := NewClient(tgt)
+
+	// The error is recorded before the state change, so a hook sees it.
+	var seen error
+
+	c.OnStateChange(func() {
+		if c.State() == ConnDisconnected {
+			seen = c.LastError()
+		}
+	})
+
+	_, err := c.Get(t.Context())
+	if err == nil {
+		t.Fatal("expected dial to fail")
+	}
+
+	if got := c.LastError(); !errors.Is(got, err) {
+		t.Fatalf("LastError()=%v, want %v", got, err)
+	}
+
+	if !errors.Is(seen, err) {
+		t.Fatalf("hook saw %v, want %v", seen, err)
+	}
+
+	tgt.HostKey = hostFP
+
+	if err := c.Up(t.Context()); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after success, want nil", got)
+	}
+
+	c.Down()
+
+	tgt.HostKey = "SHA256:wrong"
+
+	if err := c.Up(t.Context()); err == nil {
+		t.Fatal("expected Up to fail")
+	}
+
+	c.Down()
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after Down, want nil", got)
+	}
+}

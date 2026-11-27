@@ -147,6 +147,9 @@ type UpstreamStatus struct {
 	// ConnState is the connection state. ConnUnknown means not connected:
 	// never dialled, or disconnected from the menu.
 	ConnState sshclient.ConnState
+	// Err is the last failed connect, cleared by a successful one and by
+	// a disconnect.
+	Err error
 }
 
 // TunnelStatus describes one SOCKS5 listener. The connection of the
@@ -1076,6 +1079,7 @@ type connDialer interface {
 	Up(ctx context.Context) error
 	Down()
 	State() sshclient.ConnState
+	LastError() error
 }
 
 // applyAutoconnect pushes the autoconnect setting to the connection
@@ -1117,9 +1121,11 @@ func (c *ProxyController) upstreamStatusLocked() []UpstreamStatus {
 	for _, name := range names {
 		st := UpstreamStatus{Name: name, Type: c.cfg.Upstreams[name].Type}
 
-		// State is a lock-free read, so it may run under c.mu.
+		// State and LastError are lock-free reads, so they may run under
+		// c.mu.
 		if d := c.connDialer(name); d != nil {
 			st.ConnState = d.State()
+			st.Err = d.LastError()
 		}
 
 		out = append(out, st)

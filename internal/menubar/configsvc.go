@@ -116,6 +116,9 @@ type UpstreamView struct {
 	Type string `json:"type"`
 	// State is a sshclient.ConnState name; empty when FromFile.
 	State string `json:"state,omitempty"`
+	// Error is the last failed connect, cleared by a successful one and by
+	// a disconnect.
+	Error string `json:"error,omitempty"`
 }
 
 // ForwardView is a forward upstream's fixed dial target in a StatusView.
@@ -436,7 +439,12 @@ func (s *ConfigService) statusView(st Status) StatusView {
 	}
 
 	for _, u := range st.Upstreams {
-		v.Upstreams = append(v.Upstreams, UpstreamView{Name: u.Name, Type: u.Type, State: u.ConnState.String()})
+		uv := UpstreamView{Name: u.Name, Type: u.Type, State: u.ConnState.String()}
+		if u.Err != nil {
+			uv.Error = u.Err.Error()
+		}
+
+		v.Upstreams = append(v.Upstreams, uv)
 	}
 
 	for _, f := range st.Forwards {

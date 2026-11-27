@@ -623,3 +623,39 @@ func TestClient_StartChecksCallerContext(t *testing.T) {
 		t.Fatalf("start with a done context ran sudo: %q", sudoLog(t, logFile))
 	}
 }
+
+func TestClient_LastError(t *testing.T) {
+	c := fakeClient(t, "ok", "wrong")
+
+	_, err := c.Get(t.Context())
+	if err == nil {
+		t.Fatal("Get succeeded with the wrong password")
+	}
+
+	if got := c.LastError(); !errors.Is(got, err) {
+		t.Fatalf("LastError()=%v, want %v", got, err)
+	}
+
+	c.password = "secret"
+
+	if err := c.Up(t.Context()); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after success, want nil", got)
+	}
+
+	c.Down()
+	c.password = "wrong"
+
+	if err := c.Up(t.Context()); err == nil {
+		t.Fatal("Up succeeded with the wrong password")
+	}
+
+	c.Down()
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after Down, want nil", got)
+	}
+}

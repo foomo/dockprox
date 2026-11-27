@@ -73,6 +73,9 @@ func (d *OpenConnectDialer) Close() error { return d.cli.Close() }
 // State returns the last known state of the VPN process.
 func (d *OpenConnectDialer) State() sshclient.ConnState { return d.cli.State() }
 
+// LastError returns the error of the last failed connect, or nil.
+func (d *OpenConnectDialer) LastError() error { return d.cli.LastError() }
+
 // OnStateChange registers fn to run whenever State changes.
 func (d *OpenConnectDialer) OnStateChange(fn func()) { d.cli.OnStateChange(fn) }
 

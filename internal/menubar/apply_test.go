@@ -34,6 +34,7 @@ type fakeConn struct {
 	downs      atomic.Int32
 	closes     atomic.Int32
 	ctxDoneAtD atomic.Bool // the last Up's ctx was done when Down ran
+	lastErr    atomic.Pointer[error]
 
 	mu    sync.Mutex
 	upCtx context.Context //nolint:containedctx // recorded for assertions
@@ -81,6 +82,14 @@ func (f *fakeConn) Close() error {
 }
 
 func (f *fakeConn) State() sshclient.ConnState { return sshclient.ConnState(f.state.Load()) }
+
+func (f *fakeConn) LastError() error {
+	if p := f.lastErr.Load(); p != nil {
+		return *p
+	}
+
+	return nil
+}
 
 func (f *fakeConn) OnStateChange(fn func()) {
 	if f.regBlock != nil {

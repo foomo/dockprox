@@ -93,6 +93,8 @@ type Client struct {
 	proc      *process
 	lastErr   error
 	lastErrAt time.Time
+	// failed mirrors lastErr for LastError, which must not wait on mu.
+	failed atomic.Pointer[error]
 
 	state    atomic.Int32
 	onChange atomic.Pointer[func()]
@@ -183,6 +185,17 @@ func (c *Client) State() sshclient.ConnState {
 	return sshclient.ConnState(c.state.Load())
 }
 
+// LastError returns the error of the last failed start, or nil when none
+// failed since the last successful start or Down. A cancelled start
+// records nothing. It takes no lock.
+func (c *Client) LastError() error {
+	if p := c.failed.Load(); p != nil {
+		return *p
+	}
+
+	return nil
+}
+
 // OnStateChange registers fn to be called whenever State changes. fn runs
 // synchronously, possibly while Get holds its lock, so it must not call back
 // into the Client other than State.
@@ -254,7 +267,7 @@ func (c *Client) Down() {
 		c.proc = nil
 	}
 
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(sshclient.ConnUnknown)
 }
 
@@ -320,17 +333,18 @@ func (c *Client) get(ctx context.Context, explicit bool) (string, error) {
 
 	p, err := c.start(sctx)
 	if err != nil {
-		c.setState(sshclient.ConnDisconnected)
-
+		// Recorded before the state change so observers see both.
 		if sctx.Err() == nil {
-			c.lastErr, c.lastErrAt = err, time.Now()
+			c.setLastErr(err)
 		}
+
+		c.setState(sshclient.ConnDisconnected)
 
 		return "", err
 	}
 
 	c.proc = p
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(sshclient.ConnConnected)
 
 	return p.addr, nil
@@ -693,6 +707,17 @@ func checkSudo(ctx context.Context, sudo, openconnect, kill, route string) error
 	}
 
 	return nil
+}
+
+// setLastErr records the outcome of a start. Callers hold mu.
+func (c *Client) setLastErr(err error) {
+	c.lastErr, c.lastErrAt = err, time.Now()
+
+	if err == nil {
+		c.failed.Store(nil)
+	} else {
+		c.failed.Store(&err)
+	}
 }
 
 func (c *Client) setState(s sshclient.ConnState) {

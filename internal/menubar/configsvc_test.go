@@ -501,6 +501,7 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 		ListenAddr: "127.0.0.1:8888",
 		Upstreams: []menubar.UpstreamStatus{
 			{Name: "bastion", Type: "ssh", ConnState: sshclient.ConnAwaitingApproval},
+			{Name: "vpn", Type: "openconnect", ConnState: sshclient.ConnDisconnected, Err: errors.New("login failed")},
 		},
 		Forwards: []menubar.ForwardStatus{{Name: "db", Addr: "127.0.0.1:5432"}},
 		Tunnels: []menubar.TunnelStatus{
@@ -512,7 +513,10 @@ func TestConfigService_StatusRunningIsLive(t *testing.T) {
 
 	assert.False(t, v.FromFile)
 	assert.Equal(t, "127.0.0.1:8888", v.ListenAddr)
-	assert.Equal(t, []menubar.UpstreamView{{Name: "bastion", Type: "ssh", State: "awaiting approval"}}, v.Upstreams)
+	assert.Equal(t, []menubar.UpstreamView{
+		{Name: "bastion", Type: "ssh", State: "awaiting approval"},
+		{Name: "vpn", Type: "openconnect", State: "disconnected", Error: "login failed"},
+	}, v.Upstreams)
 	assert.Equal(t, []menubar.ForwardView{{Name: "db", Addr: "127.0.0.1:5432"}}, v.Forwards)
 	assert.Equal(t, []menubar.TunnelView{
 		{Listen: "127.0.0.1:1081", Upstream: "bastion", State: "stopped", Error: "address in use"},

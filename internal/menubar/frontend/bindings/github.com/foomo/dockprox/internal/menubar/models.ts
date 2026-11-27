@@ -417,6 +417,12 @@ export class UpstreamView {
      */
     "state"?: string;
 
+    /**
+     * Error is the last failed connect, cleared by a successful one and by
+     * a disconnect.
+     */
+    "error"?: string;
+
     /** Creates a new UpstreamView instance. */
     constructor($$source: Partial<UpstreamView> = {}) {
         if (!("name" in $$source)) {
