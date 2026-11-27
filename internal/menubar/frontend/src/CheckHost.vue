@@ -3,7 +3,7 @@
 // request that it is reachable through the same path the proxy uses.
 import { Events } from "@wailsio/runtime";
 import { computed, inject, onMounted, onUnmounted, ref, watch } from "vue";
-import { CheckService, ConfigService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { AppService, CheckService, ConfigService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type {
   CheckProgress,
   RouteResult,
@@ -130,6 +130,8 @@ async function step(s: NextStep): Promise<void> {
       return focusField();
     case "showLog":
       return emit("navigate", "settings", "log");
+    case "openPrivacy":
+      return AppService.OpenPrivacySettings();
     case "connectTools":
       return emit("tools");
   }

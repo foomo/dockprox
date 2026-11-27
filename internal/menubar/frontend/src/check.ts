@@ -135,6 +135,7 @@ export type NextStep =
   | "checkPort"
   | "testAgain"
   | "showLog"
+  | "openPrivacy"
   | "connectTools";
 
 export const nextStepLabels: Record<NextStep, string> = {
@@ -147,10 +148,44 @@ export const nextStepLabels: Record<NextStep, string> = {
   checkPort: "Check the port",
   testAgain: "Test again",
   showLog: "Show log",
+  openPrivacy: "Open Privacy & Security",
   connectTools: "Connect your tools",
 };
 
 export const installCommand = "brew install openconnect ocproxy";
+
+// secretRef returns the op:// or keychain:// reference an error names.
+export function secretRef(raw: string): string | undefined {
+  return raw.match(/\b(?:op|keychain):\/\/[^\s:"']+/)?.[0];
+}
+
+// appDataBlocked reports an error macOS's app data protection causes: op
+// cannot reach the 1Password app, or an agent socket in another app's
+// group container is denied. The backend's Classify matches the same.
+export function appDataBlocked(raw: string): boolean {
+  return (
+    (/secret op:\/\//.test(raw) && raw.includes("not currently signed in")) ||
+    (/\/Group Containers\//.test(raw) && /permission denied|operation not permitted/.test(raw))
+  );
+}
+
+// appDataMessage says how to allow Dockprox another app's data. op also
+// reports "not signed in" when 1Password's CLI integration is off.
+export function appDataMessage(raw: string): string {
+  const op = raw.includes("op://");
+  const owner = op || raw.includes(".com.1password") ? "1Password" : "another app";
+  const m = `macOS keeps Dockprox from ${owner}'s data. Allow it in System Settings → Privacy & Security → Dockprox.`;
+
+  return op ? `${m} If it is allowed, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.` : m;
+}
+
+// secretMessage says which secret could not be read.
+export function secretMessage(raw: string): string {
+  const ref = secretRef(raw);
+  if (!ref) return "dockprox couldn't read a secret.";
+
+  return `dockprox couldn't read ${ref}.${ref.startsWith("op:") ? " Is 1Password unlocked?" : ""}`;
+}
 
 export type ResultView = {
   tone: "ok" | "fail" | "neutral";
@@ -204,6 +239,14 @@ export function resultView(res: TestResult): ResultView {
       break;
     case "authRefused":
       v.message = `${hop} refused the login.`;
+      v.steps = ["openConnections", "testAgain"];
+      break;
+    case "appDataBlocked":
+      v.message = appDataMessage(f.detail);
+      v.steps = ["openPrivacy", "testAgain"];
+      break;
+    case "secret":
+      v.message = secretMessage(f.detail);
       v.steps = ["openConnections", "testAgain"];
       break;
     case "agentMissing":

@@ -31,6 +31,8 @@ type AppHooks struct {
 	ConfigPath string
 	// LaunchChrome opens the isolated Chrome that uses the proxy.
 	LaunchChrome func(ctx context.Context) error
+	// OpenPrivacySettings opens System Settings → Privacy & Security.
+	OpenPrivacySettings func() error
 }
 
 // autoconnecter is the part of ProxyController an AppService uses.
@@ -163,6 +165,16 @@ func (s *AppService) InstallSudoers(ctx context.Context) error {
 	}
 
 	return s.hooks.InstallSudoers(ctx)
+}
+
+// OpenPrivacySettings opens System Settings → Privacy & Security, where
+// the app is allowed data from other apps such as 1Password.
+func (s *AppService) OpenPrivacySettings() error {
+	if s.hooks.OpenPrivacySettings == nil {
+		return errors.New("opening System Settings is not available")
+	}
+
+	return s.hooks.OpenPrivacySettings()
 }
 
 func (s *AppService) reveal(path string) error {

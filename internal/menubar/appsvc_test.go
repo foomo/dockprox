@@ -39,6 +39,7 @@ func newAppSvc(t *testing.T) (*menubar.AppService, string, *fakeAuto, *[]string)
 			calls = append(calls, "install")
 			return os.WriteFile(sudoers, nil, 0o600)
 		},
+		OpenPrivacySettings: func() error { calls = append(calls, "privacy"); return nil },
 	})
 
 	return svc, path, auto, &calls
@@ -62,6 +63,7 @@ func TestAppService_Prefs(t *testing.T) {
 	require.NoError(t, svc.InstallSudoers(t.Context()))
 	require.NoError(t, svc.RevealLog())
 	require.NoError(t, svc.RevealSudoers())
+	require.NoError(t, svc.OpenPrivacySettings())
 
 	p, err = svc.Prefs()
 	require.NoError(t, err)
@@ -70,7 +72,7 @@ func TestAppService_Prefs(t *testing.T) {
 	assert.False(t, auto.on)
 	assert.True(t, p.StartAtLogin)
 	assert.True(t, p.SudoersInstalled)
-	assert.Equal(t, []string{"appearance dark", "install", "reveal dockprox.log", "reveal sudoers"}, *calls)
+	assert.Equal(t, []string{"appearance dark", "install", "reveal dockprox.log", "reveal sudoers", "privacy"}, *calls)
 
 	st, err := menubar.LoadSettings(path)
 	require.NoError(t, err)

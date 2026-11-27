@@ -107,6 +107,17 @@ describe("statusRow", () => {
       },
     ],
     [
+      "1Password app unreachable",
+      { state: "error", lastError: "upstream \"vpn\": password: secret op://work/vpn/password: could not read secret 'op://work/vpn/password': error initializing client: You are not currently signed in. Please run `op signin --help` for instructions: exit status 1" },
+      {
+        title: "dockprox couldn't start",
+        detail:
+          "macOS keeps Dockprox from 1Password's data. Allow it in System Settings → Privacy & Security → Dockprox. If it is allowed, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
+        raw: "upstream \"vpn\": password: secret op://work/vpn/password: could not read secret 'op://work/vpn/password': error initializing client: You are not currently signed in. Please run `op signin --help` for instructions: exit status 1",
+        actions: ["openPrivacy", "start", "showLog"],
+      },
+    ],
+    [
       "keychain secret",
       { state: "error", lastError: "secret keychain://vpn/me: not found" },
       {

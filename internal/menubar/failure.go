@@ -3,6 +3,7 @@ package menubar
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"strings"
 	"syscall"
@@ -24,6 +25,13 @@ const (
 	FailHostKeyChanged = "hostKeyChanged"
 	// FailAuthRefused: the ssh server or SOCKS5 proxy refused the login.
 	FailAuthRefused = "authRefused"
+	// FailAppDataBlocked: macOS keeps the app from another app's data, as
+	// 1Password's group container that holds the op CLI's link to the
+	// 1Password app and its SSH agent socket. See System Settings →
+	// Privacy & Security.
+	FailAppDataBlocked = "appDataBlocked"
+	// FailSecret: an op:// or keychain:// secret could not be read.
+	FailSecret = "secret"
 	// FailAgentMissing: the ssh agent socket is unset, missing or not
 	// answering.
 	FailAgentMissing = "agentMissing"
@@ -130,6 +138,10 @@ func classify(err error) string {
 		return FailVPNToolMissing
 	case strings.Contains(msg, "openconnect exited"):
 		return FailVPNLogin
+	case appDataBlocked(err, msg):
+		return FailAppDataBlocked
+	case strings.Contains(msg, "secret op://"), strings.Contains(msg, "secret keychain://"):
+		return FailSecret
 	case strings.Contains(msg, "dial agent "), strings.Contains(msg, "identityAgent: "):
 		return FailAgentMissing
 	case strings.Contains(msg, "ssh: unable to authenticate"), strings.Contains(msg, "socks5 auth rejected"):
@@ -149,6 +161,20 @@ func classify(err error) string {
 	default:
 		return FailOther
 	}
+}
+
+// appDataBlocked reports an error macOS's app data protection causes. The
+// op CLI then cannot reach the 1Password app and says it is not signed in;
+// the same text appears when the app's CLI integration is off. An agent
+// socket in another app's group container fails with a permission error.
+func appDataBlocked(err error, msg string) bool {
+	if strings.Contains(msg, "secret op://") && strings.Contains(msg, "not currently signed in") {
+		return true
+	}
+
+	agent := strings.Contains(msg, "dial agent ") || strings.Contains(msg, "identityAgent: ")
+
+	return agent && strings.Contains(msg, "/Group Containers/") && errors.Is(err, fs.ErrPermission)
 }
 
 // openChannelKind classifies a bastion's refusal to open a channel to the

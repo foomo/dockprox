@@ -12,6 +12,7 @@ const emit = defineEmits<{ act: [] }>();
     <div class="grow">
       <div class="row-title">{{ row.name }}</div>
       <div class="row-detail">{{ row.description }}</div>
+      <div v-if="row.hint" class="row-detail">{{ row.hint }}</div>
     </div>
     <span class="conn-state">
       <span v-if="row.alert" class="alert" role="img" aria-label="Failed">⚠︎</span>

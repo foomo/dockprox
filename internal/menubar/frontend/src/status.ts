@@ -1,6 +1,7 @@
 // Maps the controller status to what the sidebar card and the Overview
 // status row show. Components only render the result.
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
+import { appDataBlocked, appDataMessage, secretMessage, secretRef } from "./check";
 
 export type Section = "overview" | "routes" | "connections" | "ports" | "settings";
 
@@ -36,7 +37,7 @@ export function card(s: Status | null): Card {
   }
 }
 
-export type Action = "start" | "stop" | "changePort" | "changeLocalPort" | "installSudoers" | "showLog";
+export type Action = "start" | "stop" | "changePort" | "changeLocalPort" | "installSudoers" | "openPrivacy" | "showLog";
 
 export type Row = {
   title: string;
@@ -86,8 +87,6 @@ export function statusRow(s: Status | null, time: (iso: string) => string = form
 function startError(raw: string, listen: string): Row {
   const row: Row = { title: "dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["start", "showLog"] };
 
-  const secret = raw.match(/\b(?:op|keychain):\/\/[^\s:"']+/);
-
   const listener = raw.match(/listener "([^"]+)"/);
 
   if (raw.includes("brew install openconnect")) {
@@ -102,8 +101,11 @@ function startError(raw: string, listen: string): Row {
     const addr = raw.match(/listen tcp (\S+): bind/)?.[1] ?? listen;
     row.detail = addr ? `${addr} is already in use by another app.` : "The listen address is already in use by another app.";
     row.actions = ["changePort", "start", "showLog"];
-  } else if (secret) {
-    row.detail = `dockprox couldn't read ${secret[0]}.${secret[0].startsWith("op:") ? " Is 1Password unlocked?" : ""}`;
+  } else if (appDataBlocked(raw)) {
+    row.detail = appDataMessage(raw);
+    row.actions = ["openPrivacy", "start", "showLog"];
+  } else if (secretRef(raw)) {
+    row.detail = secretMessage(raw);
   } else if (raw.startsWith("load config")) {
     row.detail = "The config file has an error.";
   } else {
@@ -120,6 +122,7 @@ export const actionLabels: Record<Action, string> = {
   changePort: "Change the port",
   changeLocalPort: "Change the local port",
   installSudoers: "Install sudoers file…",
+  openPrivacy: "Open Privacy & Security",
   showLog: "Show log",
 };
 

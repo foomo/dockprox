@@ -178,6 +178,39 @@ func TestClassify(t *testing.T) {
 
 			return d.Up(t.Context())
 		}, menubar.FailAgentMissing, ""},
+		{"agent blocked by app data protection", func(t *testing.T) error {
+			t.Helper()
+
+			dir := filepath.Join(t.TempDir(), "Group Containers", "2BUA8C4S2C.com.1password", "t")
+			require.NoError(t, os.MkdirAll(dir, 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "agent.sock"), nil, 0o600))
+
+			u := sshUpstream(t, "127.0.0.1:1", fixedFingerprint())
+			u.KeyFile, u.IdentityAgent = "", filepath.Join(dir, "agent.sock")
+
+			d, err := upstream.NewSSH("bastion", u, nil)
+			require.NoError(t, err)
+
+			// macOS denies the access as a permission error.
+			require.NoError(t, os.Chmod(dir, 0))
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+			return d.Up(t.Context())
+		}, menubar.FailAppDataBlocked, ""},
+		{"op cannot reach the 1Password app", func(*testing.T) error {
+			// As logged by the menubar app with app data access off.
+			ref := "op://Employee/jr3g6ph33hutfmk7ddmflyn46q/password"
+
+			return &upstream.ViaError{Name: "manor", Err: fmt.Errorf("password: secret %s: %w", ref, errors.New(
+				"could not read secret '"+ref+"': error initializing client: You are not currently signed in. "+
+					"Please run `op signin --help` for instructions: exit status 1"))}
+		}, menubar.FailAppDataBlocked, "manor"},
+		{"secret", func(*testing.T) error {
+			return errors.New("password: secret op://work/vpn/password: exit status 1")
+		}, menubar.FailSecret, ""},
+		{"keychain secret", func(*testing.T) error {
+			return errors.New("password: secret keychain://vpn/me: exit status 44")
+		}, menubar.FailSecret, ""},
 		{"vpn login", func(*testing.T) error {
 			// openconnect.Client's error for an early exit; producing it
 			// needs the package's re-exec test binary.

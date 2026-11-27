@@ -192,6 +192,17 @@ upstream shows `☎︎`, open the 1Password menu and select **SSH request waitin
 1Password remembers the approval for dockprox until it locks or quits, or for the time set under **Settings → Developer
 → Remember key approval**. Checking **Approve for all applications** in the prompt covers dockprox too.
 
+### 1Password data access
+
+An `identityAgent` socket from 1Password and `op://` secrets both live in 1Password's data, which macOS protects from
+other apps. Allow it under **System Settings → Privacy & Security → Dockprox** ("Data shared by 1Password and affiliate
+apps"). The terminal CLI does not need this, because your terminal app holds that permission. Until it is allowed, the
+connection shows **Blocked by macOS**, and the window offers **Open Privacy & Security**. `op` reports the block as
+"not signed in", which it also does when **1Password → Settings → Developer → Integrate with 1Password CLI** is off.
+
+An ad-hoc signed build (`make package.menubar` without `CODESIGN_IDENTITY`) changes its code hash on every build, so
+macOS may ask again after a rebuild.
+
 ## Forward status
 
 A `forward` upstream has no connection of its own, so the window shows whether its configured `addr` accepts a TCP

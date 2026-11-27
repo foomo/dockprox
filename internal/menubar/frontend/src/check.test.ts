@@ -132,6 +132,19 @@ describe("resultView", () => {
     ["hostKeyUnknown", {}, "bastion's host key is not trusted yet.", ["reviewHostKey", "testAgain"]],
     ["hostKeyChanged", {}, "bastion presented a different host key than expected.", ["hostKeyDetails"]],
     ["authRefused", {}, "bastion refused the login.", ["openConnections", "testAgain"]],
+    [
+      "appDataBlocked",
+      { detail: "identityAgent: stat /Users/me/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock: operation not permitted" },
+      "macOS keeps Dockprox from 1Password's data. Allow it in System Settings → Privacy & Security → Dockprox.",
+      ["openPrivacy", "testAgain"],
+    ],
+    [
+      "appDataBlocked",
+      { detail: "password: secret op://Employee/x/password: … You are not currently signed in. …" },
+      "macOS keeps Dockprox from 1Password's data. Allow it in System Settings → Privacy & Security → Dockprox. If it is allowed, turn on 1Password → Settings → Developer → Integrate with 1Password CLI.",
+      ["openPrivacy", "testAgain"],
+    ],
+    ["secret", { detail: "password: secret op://work/vpn/password: exit status 1" }, "dockprox couldn't read op://work/vpn/password. Is 1Password unlocked?", ["openConnections", "testAgain"]],
     ["agentMissing", {}, "No SSH agent answered for bastion. Is 1Password running?", ["openConnections", "testAgain"]],
     ["vpnLogin", { hop: "corp-vpn" }, "corp-vpn login failed.", ["openConnections", "testAgain"]],
     ["vpnToolMissing", {}, "openconnect is not installed.", ["copyInstall", "testAgain"]],
@@ -169,6 +182,8 @@ describe("upstreamRow", () => {
     ["approval", { state: "awaiting approval" }, false, "Waiting for approval…", "Cancel", false],
     ["failed", { state: "disconnected", failure: { kind: "authRefused", detail: "" } }, false, "Login refused", "Try again", true],
     ["host key", { state: "disconnected", failure: { kind: "hostKeyUnknown", detail: "" } }, false, "Host key not trusted", "Review host key", true],
+    ["secret", { state: "disconnected", failure: { kind: "secret", detail: "" } }, false, "Couldn't read secret", "Try again", true],
+    ["app data", { state: "disconnected", failure: { kind: "appDataBlocked", detail: "" } }, false, "Blocked by macOS", "Try again", true],
     ["closed", { state: "disconnected" }, false, "Disconnected", "Connect", false],
     ["never connected", { state: "unknown" }, false, "Connects when needed", "Connect", false],
   ])("%s", (_, extra, fromFile, state, action, alert) => {
@@ -191,6 +206,12 @@ describe("upstreamRow", () => {
 
   test("after wake, a dial in flight still shows", () => {
     expect(upstreamRow({ ...u, state: "connecting" }, true, false, true).state).toBe("Connecting…");
+  });
+
+  test("a failure macOS causes says where to allow it", () => {
+    const row = upstreamRow({ ...u, state: "disconnected", failure: { kind: "appDataBlocked", detail: "secret op://v/i/f: not currently signed in" } }, true, false);
+    expect(row.hint).toStartWith("macOS keeps Dockprox from 1Password's data.");
+    expect(upstreamRow({ ...u, state: "disconnected", failure: { kind: "authRefused", detail: "" } }, true, false).hint).toBeUndefined();
   });
 
   test("off without autoconnect", () => {

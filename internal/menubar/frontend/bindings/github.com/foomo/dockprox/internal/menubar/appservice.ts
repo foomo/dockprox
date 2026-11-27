@@ -38,6 +38,14 @@ export function LaunchChrome(): $CancellablePromise<void> {
 }
 
 /**
+ * OpenPrivacySettings opens System Settings → Privacy & Security, where
+ * the app is allowed data from other apps such as 1Password.
+ */
+export function OpenPrivacySettings(): $CancellablePromise<void> {
+    return $Call.ByID(1308956139);
+}
+
+/**
  * Prefs returns the preferences.
  */
 export function Prefs(): $CancellablePromise<$models.AppPrefs> {

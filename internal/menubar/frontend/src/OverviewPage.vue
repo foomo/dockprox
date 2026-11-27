@@ -53,6 +53,10 @@ async function run(a: Action): Promise<void> {
     emit("navigate", "settings", a === "showLog" ? "log" : "listen");
     return;
   }
+  if (a === "openPrivacy") {
+    void AppService.OpenPrivacySettings().catch((e) => (failed.value = String(e)));
+    return;
+  }
 
   busy.value = a;
   failed.value = "";

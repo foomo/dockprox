@@ -6,7 +6,7 @@ import type {
   TunnelView,
   UpstreamView,
 } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
-import { typeLabels } from "./check";
+import { appDataMessage, typeLabels } from "./check";
 
 export type ConnAction = "connect" | "disconnect" | "start" | "stop" | "reviewHostKey";
 
@@ -16,6 +16,8 @@ export type ConnRow = {
   state: string;
   alert: boolean;
   ok: boolean;
+  // hint says how to fix a failure the row cannot fix itself.
+  hint?: string;
   action?: { kind: ConnAction; label: string };
   // hostKey is what a reviewHostKey action reviews; changedKey is set for
   // a mismatch.
@@ -29,6 +31,8 @@ export const shortCauses: Record<string, string> = {
   hostKeyUnknown: "Host key not trusted",
   hostKeyChanged: "Host key changed",
   authRefused: "Login refused",
+  appDataBlocked: "Blocked by macOS",
+  secret: "Couldn't read secret",
   agentMissing: "No SSH agent",
   vpnLogin: "Login failed",
   vpnToolMissing: "openconnect not installed",
@@ -77,6 +81,7 @@ export function upstreamRow(u: Upstream, autoconnect: boolean, fromFile: boolean
           action: hostKey ? { kind: "reviewHostKey", label: "Review host key" } : { kind: "connect", label: "Try again" },
           hostKey: hostKey ? (u.failure.hostKey ?? undefined) : undefined,
           changedKey: u.failure.kind === "hostKeyChanged" || undefined,
+          hint: u.failure.kind === "appDataBlocked" ? appDataMessage(u.failure.detail) : undefined,
         };
       }
       return { ...row, state: "Disconnected", action: { kind: "connect", label: "Connect" } };

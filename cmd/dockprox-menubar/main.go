@@ -117,7 +117,10 @@ func run(cfgPath string) error {
 		},
 		Reveal:         func(path string) error { return menubar.RevealInFinder(context.Background(), path) },
 		InstallSudoers: openconnect.InstallSudoersGUI,
-		ConfigPath:     cfgPath,
+		OpenPrivacySettings: func() error {
+			return menubar.OpenPrivacySettings(context.Background())
+		},
+		ConfigPath: cfgPath,
 		LaunchChrome: func(ctx context.Context) error {
 			st := ctrl.Snapshot()
 			if st.State != menubar.StateRunning {
