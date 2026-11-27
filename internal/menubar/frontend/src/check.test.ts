@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type CheckStatus, type Route, progressLabel, resultView, routeView } from "./check";
+import { type CheckStatus, type Route, knownHostsRemoveCommand, progressLabel, resultView, routeView } from "./check";
 import { cap, forwardRow, pathRows, proxyRow, tunnelRow, upstreamRow } from "./connections";
 
 const target = { host: "myregistry.azurecr.io", port: 443, defaultPort: true };
@@ -293,5 +293,17 @@ describe("tunnelRow", () => {
     expect(tunnelRow(t, ups, true).description).toBe("SOCKS5 · routes by rules");
     expect(tunnelRow({ ...t, upstream: "bastion" }, ups, true).description).toBe("SOCKS5 · through bastion");
     expect(tunnelRow({ ...t, target: "db:5432" }, ups, true).description).toBe("TCP forward to db:5432");
+  });
+});
+
+describe("knownHostsRemoveCommand", () => {
+  test.each<[Record<string, unknown>, string | null]>([
+    [{ host: "jump.example.net", port: 22, source: "/Users/me/.ssh/known_hosts:42" }, "ssh-keygen -R jump.example.net -f /Users/me/.ssh/known_hosts"],
+    [{ host: "jump.example.net", port: 2222, source: "/Users/me/.ssh/known_hosts:7" }, "ssh-keygen -R '[jump.example.net]:2222' -f /Users/me/.ssh/known_hosts"],
+    [{ host: "10.0.0.1", port: 22, source: "/Users/Jo Doe/.ssh/known_hosts:1" }, "ssh-keygen -R 10.0.0.1 -f '/Users/Jo Doe/.ssh/known_hosts'"],
+    [{ host: "jump.example.net", port: 22, source: "hostKey" }, null],
+    [{ host: "jump.example.net", port: 22 }, null],
+  ])("%j", (hk, want) => {
+    expect(knownHostsRemoveCommand(hk as never)).toBe(want);
   });
 });

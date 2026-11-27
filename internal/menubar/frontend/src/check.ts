@@ -1,6 +1,7 @@
 // Maps Check a host's route, progress and result to what Overview shows.
 import type {
   CheckProgress,
+  HostKeyView,
   RouteResult,
   TestResult,
   UpstreamView,
@@ -153,6 +154,23 @@ export const nextStepLabels: Record<NextStep, string> = {
 };
 
 export const installCommand = "brew install openconnect ocproxy";
+
+// shellQuote quotes s for a shell when it needs it.
+function shellQuote(s: string): string {
+  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
+}
+
+// knownHostsRemoveCommand returns the command that removes a changed host
+// key's old entry from the known_hosts file it came from, or null when
+// the expected key is not from known_hosts.
+export function knownHostsRemoveCommand(hk: Pick<HostKeyView, "host" | "port" | "source">): string | null {
+  if (!hk.source || hk.source === "hostKey") return null;
+
+  const file = hk.source.replace(/:\d+$/, "");
+  const host = hk.port && hk.port !== 22 ? `[${hk.host}]:${hk.port}` : hk.host;
+
+  return `ssh-keygen -R ${shellQuote(host)} -f ${shellQuote(file)}`;
+}
 
 // secretRef returns the op:// or keychain:// reference an error names.
 export function secretRef(raw: string): string | undefined {
