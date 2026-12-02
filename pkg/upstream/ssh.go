@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/sshclient"
-	"github.com/pkg/errors"
 )
 
 // SSHDialer opens targets as channels on an SSH connection to a bastion,
@@ -84,11 +83,17 @@ func (d *SSHDialer) Connect(ctx context.Context) error {
 // asked for this connection, so a via upstream that can be brought up
 // explicitly (a VPN) is brought up too.
 func (d *SSHDialer) Up(ctx context.Context) error {
+	// A done ctx (a released dialer, a cancelled click) must not clear a
+	// Down the user left on the via.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if u, ok := d.via.(interface {
 		Up(ctx context.Context) error
 	}); ok {
 		if err := u.Up(ctx); err != nil {
-			return errors.Wrapf(err, "via %s", d.via.Name())
+			return &ViaError{Name: d.via.Name(), Err: err}
 		}
 	} else if err := d.connectVia(ctx); err != nil {
 		return err
@@ -112,6 +117,9 @@ func (d *SSHDialer) Close() error { return d.cli.Close() }
 // client. Passive — see sshclient.Client.State.
 func (d *SSHDialer) State() sshclient.ConnState { return d.cli.State() }
 
+// LastError returns the error of the last failed connect, or nil.
+func (d *SSHDialer) LastError() error { return d.cli.LastError() }
+
 // OnStateChange registers fn to run whenever State changes. See
 // sshclient.Client.OnStateChange for the calling constraints.
 func (d *SSHDialer) OnStateChange(fn func()) { d.cli.OnStateChange(fn) }
@@ -123,7 +131,9 @@ func (d *SSHDialer) connectVia(ctx context.Context) error {
 	if c, ok := d.via.(interface {
 		Connect(ctx context.Context) error
 	}); ok {
-		return errors.Wrapf(c.Connect(ctx), "via %s", d.via.Name())
+		if err := c.Connect(ctx); err != nil {
+			return &ViaError{Name: d.via.Name(), Err: err}
+		}
 	}
 
 	return nil

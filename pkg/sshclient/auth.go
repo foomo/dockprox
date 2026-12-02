@@ -78,7 +78,7 @@ func agentSigners(ctx context.Context, sock string, att *attempt) (func() ([]ssh
 
 	conn, err := dialer.DialContext(ctx, "unix", sock)
 	if err != nil {
-		return nil, func() {}, errors.Wrapf(err, "dial agent %s", sock)
+		return nil, func() {}, &AgentError{Op: "dial agent " + sock, Err: err}
 	}
 
 	att.add(conn)

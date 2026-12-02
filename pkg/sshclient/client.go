@@ -69,6 +69,8 @@ type Client struct {
 	// so calls that queued on mu behind that dial can share its answer.
 	lastErr   error
 	lastErrAt time.Time
+	// failed mirrors lastErr for LastError, which must not wait on mu.
+	failed atomic.Pointer[error]
 
 	// state lives outside mu because State() is called from the menubar UI
 	// thread while Get may be holding mu for the length of a handshake —
@@ -81,6 +83,10 @@ type Client struct {
 	// stays closed until they open it again, rather than being redialled
 	// (and asking the agent for another approval) by the next request.
 	held atomic.Bool
+	// closed is set by Close and never cleared: a closed Client neither
+	// dials nor reuses a connection, so a dialer the caller released cannot
+	// be revived by a late Up or a request that still holds it.
+	closed atomic.Bool
 	// manualOnly is set by SetAutoconnect(false): Get may still reuse a
 	// live connection, but only Up dials a new one.
 	manualOnly atomic.Bool
@@ -92,6 +98,9 @@ type Client struct {
 // ErrDisconnected is returned by Get while the connection is held down by
 // Down, or when it would have to dial with autoconnect off.
 var ErrDisconnected = errors.New("ssh: disconnected")
+
+// ErrClosed is returned by Get and Up after Close.
+var ErrClosed = errors.New("ssh: closed")
 
 // NewClient returns a Client for t. No network activity happens here.
 func NewClient(t *Target) *Client {
@@ -106,6 +115,17 @@ func (c *Client) State() ConnState {
 	return ConnState(c.state.Load())
 }
 
+// LastError returns the error of the last failed dial, or nil when none
+// failed since the last successful dial or Down. A cancelled dial records
+// nothing. It takes no lock.
+func (c *Client) LastError() error {
+	if p := c.failed.Load(); p != nil {
+		return *p
+	}
+
+	return nil
+}
+
 // MarkConnecting publishes ConnConnecting without touching the connection,
 // so a caller about to invoke Get can make the pending attempt visible to
 // observers before Get blocks — either on the mutex, or on the dial itself.
@@ -116,7 +136,7 @@ func (c *Client) State() ConnState {
 // It does nothing while the connection is held down by Down or autoconnect
 // is off, since Get will not dial then.
 func (c *Client) MarkConnecting() {
-	if c.held.Load() || c.manualOnly.Load() {
+	if c.closed.Load() || c.held.Load() || c.manualOnly.Load() {
 		return
 	}
 
@@ -174,6 +194,16 @@ func (c *Client) DialContext(ctx context.Context, network, addr string) (net.Con
 // Up clears a Down and connects, blocking like Get, whether or not
 // autoconnect is on.
 func (c *Client) Up(ctx context.Context) error {
+	if c.closed.Load() {
+		return ErrClosed
+	}
+
+	// A done ctx means the caller gave up before this ran; leave a Down in
+	// place rather than clearing it for a connect that will not happen.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	c.held.Store(false)
 
 	_, err := c.get(ctx, true)
@@ -201,12 +231,15 @@ func (c *Client) Down() {
 		c.cli = nil
 	}
 
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(ConnUnknown)
 }
 
-// Close tears down the connection if one is open. Idempotent.
+// Close tears down the connection if one is open and makes the Client
+// unusable: Get and Up return ErrClosed afterwards. Idempotent.
 func (c *Client) Close() error {
+	c.closed.Store(true)
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -247,6 +280,10 @@ func (c *Client) get(ctx context.Context, explicit bool) (*ssh.Client, error) {
 	addr := c.target.Addr()
 	log.Debug("ssh get", "addr", addr, "wait", time.Since(queued))
 
+	if c.closed.Load() {
+		return nil, ErrClosed
+	}
+
 	if c.held.Load() {
 		return nil, ErrDisconnected
 	}
@@ -283,19 +320,20 @@ func (c *Client) get(ctx context.Context, explicit bool) (*ssh.Client, error) {
 	log.Debug("ssh dial done", "addr", addr, "dur", time.Since(start), "err", err)
 
 	if err != nil {
-		c.setState(ConnDisconnected)
-
 		// A cancelled caller (or a Down) says nothing about the upstream,
 		// so its error must not be handed to the calls queued behind it.
+		// It is recorded before the state change so observers see both.
 		if dctx.Err() == nil {
-			c.lastErr, c.lastErrAt = err, time.Now()
+			c.setLastErr(err)
 		}
+
+		c.setState(ConnDisconnected)
 
 		return nil, err
 	}
 
 	c.cli, c.conn = cli, conn
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(ConnConnected)
 
 	go c.watch(cli, conn)
@@ -400,6 +438,17 @@ func (c *Client) setAbort(cancel context.CancelFunc) bool {
 	c.abort = cancel
 
 	return true
+}
+
+// setLastErr records the outcome of a dial. Callers hold mu.
+func (c *Client) setLastErr(err error) {
+	c.lastErr, c.lastErrAt = err, time.Now()
+
+	if err == nil {
+		c.failed.Store(nil)
+	} else {
+		c.failed.Store(&err)
+	}
 }
 
 func (c *Client) setState(s ConnState) {

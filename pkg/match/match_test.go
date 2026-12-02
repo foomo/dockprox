@@ -2,6 +2,7 @@ package match_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +46,51 @@ func TestMatcher_First(t *testing.T) {
 
 			if ok && got.Pattern != tt.wantRule {
 				t.Fatalf("pattern=%q want %q", got.Pattern, tt.wantRule)
+			}
+		})
+	}
+}
+
+func TestMatcher_Matches(t *testing.T) {
+	rules := []match.Rule{
+		{Pattern: "*.example.com", Upstream: "a"},      // 0
+		{Pattern: "api.example.com", Upstream: "b"},    // 1
+		{Pattern: "*.corp.example.com", Upstream: "b"}, // 2
+		{Pattern: "API.example.com", Upstream: "a"},    // 3: duplicate exact
+		{Pattern: "ghcr.io", Upstream: "a"},            // 4
+		{Pattern: "::1", Upstream: "b"},                // 5
+	}
+
+	m, err := match.New(rules, map[string]struct{}{"a": {}, "b": {}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		host string
+		want []int
+	}{
+		{"exact plus suffix", "api.example.com", []int{0, 1, 3}},
+		{"two suffixes", "x.corp.example.com", []int{0, 2}},
+		{"case", "API.Example.COM", []int{0, 1, 3}},
+		{"port", "api.example.com:443", []int{0, 1, 3}},
+		{"single", "ghcr.io:443", []int{4}},
+		{"ipv6", "[::1]:443", []int{5}},
+		{"suffix needs a label", "example.com", nil},
+		{"no match", "docker.io", nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := m.Matches(tt.host)
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("Matches(%q)=%v want %v", tt.host, got, tt.want)
+			}
+
+			first, ok := m.First(tt.host)
+			if ok != (len(got) > 0) || ok && *first != rules[got[0]] {
+				t.Fatalf("First(%q)=%v,%v disagrees with Matches %v", tt.host, first, ok, got)
 			}
 		})
 	}

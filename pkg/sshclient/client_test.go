@@ -742,3 +742,97 @@ func TestClient_KeepaliveWaitsOutStall(t *testing.T) {
 		t.Fatalf("stalled probe gave up after %v, want at least %v", d, c.timing.stall)
 	}
 }
+
+func TestClient_ClosedRefusesUpAndGet(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+
+	addr, accepted := startSilentServer(t, release)
+	c := NewClient(testTarget(t, addr, ""))
+
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if err := c.Up(t.Context()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Up after Close: err=%v, want ErrClosed", err)
+	}
+
+	if _, err := c.Get(t.Context()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Get after Close: err=%v, want ErrClosed", err)
+	}
+
+	if got := accepted.Load(); got != 0 {
+		t.Fatalf("server accepted %d connections after Close, want 0", got)
+	}
+}
+
+func TestClient_UpWithDoneContextKeepsHold(t *testing.T) {
+	addr, hostFP := startHandshakeOnlyServer(t)
+	c := NewClient(testTarget(t, addr, hostFP))
+
+	c.Down()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := c.Up(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Up with a done context: err=%v, want context.Canceled", err)
+	}
+
+	if _, err := c.Get(t.Context()); !errors.Is(err, ErrDisconnected) {
+		t.Fatalf("Get after a cancelled Up: err=%v, want ErrDisconnected (hold kept)", err)
+	}
+}
+
+func TestClient_LastError(t *testing.T) {
+	addr, hostFP := startHandshakeOnlyServer(t)
+	tgt := testTarget(t, addr, "SHA256:wrong")
+	c := NewClient(tgt)
+
+	// The error is recorded before the state change, so a hook sees it.
+	var seen error
+
+	c.OnStateChange(func() {
+		if c.State() == ConnDisconnected {
+			seen = c.LastError()
+		}
+	})
+
+	_, err := c.Get(t.Context())
+	if err == nil {
+		t.Fatal("expected dial to fail")
+	}
+
+	if got := c.LastError(); !errors.Is(got, err) {
+		t.Fatalf("LastError()=%v, want %v", got, err)
+	}
+
+	if !errors.Is(seen, err) {
+		t.Fatalf("hook saw %v, want %v", seen, err)
+	}
+
+	tgt.HostKey = hostFP
+
+	if err := c.Up(t.Context()); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after success, want nil", got)
+	}
+
+	c.Down()
+
+	tgt.HostKey = "SHA256:wrong"
+
+	if err := c.Up(t.Context()); err == nil {
+		t.Fatal("expected Up to fail")
+	}
+
+	c.Down()
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after Down, want nil", got)
+	}
+}

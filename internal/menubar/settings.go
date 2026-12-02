@@ -18,6 +18,39 @@ type Settings struct {
 	// Autoconnect opens ssh and openconnect connections on demand when a
 	// request needs them. Nil means unset, which is on; see AutoconnectOn.
 	Autoconnect *bool `json:"autoconnect,omitempty"`
+	// Appearance is AppearanceSystem (the default when empty),
+	// AppearanceLight or AppearanceDark.
+	Appearance string `json:"appearance,omitempty"`
+}
+
+// Appearance modes of the app.
+const (
+	AppearanceSystem = "system"
+	AppearanceLight  = "light"
+	AppearanceDark   = "dark"
+)
+
+// AppearanceMode returns Appearance, defaulting to AppearanceSystem.
+func (s Settings) AppearanceMode() string {
+	switch s.Appearance {
+	case AppearanceLight, AppearanceDark:
+		return s.Appearance
+	default:
+		return AppearanceSystem
+	}
+}
+
+// UpdateSettings loads path, applies edit and saves it, so a change to one
+// preference keeps the others.
+func UpdateSettings(path string, edit func(*Settings)) error {
+	s, err := LoadSettings(path)
+	if err != nil {
+		return err
+	}
+
+	edit(&s)
+
+	return SaveSettings(path, s)
 }
 
 // AutoconnectOn returns Autoconnect, defaulting to on.

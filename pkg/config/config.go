@@ -25,7 +25,7 @@ type Config struct {
 type Listener struct {
 	Type     string `json:"type,omitempty"     yaml:"type,omitempty"     jsonschema:"enum=socks5,enum=tcp,default=socks5"`
 	Listen   string `json:"listen"             yaml:"listen"             jsonschema:"description=local listen address (host:port)"`
-	Upstream string `json:"upstream,omitempty" yaml:"upstream,omitempty" jsonschema:"description=pin every connection to this upstream; omit to route by rules"`
+	Upstream string `json:"upstream,omitempty" yaml:"upstream,omitempty" jsonschema:"description=pin every connection to this upstream; omit to route by rules" jsonschema_extras:"x-ref=upstreams"`
 	Target   string `json:"target,omitempty"   yaml:"target,omitempty"   jsonschema:"description=tcp: host:port every connection is forwarded to"`
 }
 
@@ -50,10 +50,10 @@ type Upstream struct {
 	Port              int    `json:"port,omitempty"              yaml:"port,omitempty"              jsonschema:"description=ssh: port (default 22)"`
 	User              string `json:"user,omitempty"              yaml:"user,omitempty"              jsonschema:"description=ssh: login user (default: current OS user)"`
 	KeyFile           string `json:"keyFile,omitempty"           yaml:"keyFile,omitempty"           jsonschema:"description=ssh: private key path"`
-	KeyFilePassphrase string `json:"keyFilePassphrase,omitempty" yaml:"keyFilePassphrase,omitempty" jsonschema:"description=ssh: passphrase for an encrypted keyFile; literal or secret reference (op://... | keychain://service/account | cmd:...)"`
+	KeyFilePassphrase string `json:"keyFilePassphrase,omitempty" yaml:"keyFilePassphrase,omitempty" jsonschema:"description=ssh: passphrase for an encrypted keyFile; literal or secret reference (op://... | keychain://service/account | cmd:...)" jsonschema_extras:"x-secret=true"`
 	IdentityAgent     string `json:"identityAgent,omitempty"     yaml:"identityAgent,omitempty"     jsonschema:"description=ssh: SSH_AUTH_SOCK or an agent socket path"`
 	HostKey           string `json:"hostKey,omitempty"           yaml:"hostKey,omitempty"           jsonschema:"description=ssh: pinned SHA256:... host key fingerprint; falls back to ~/.ssh/known_hosts"`
-	Via               string `json:"via,omitempty"               yaml:"via,omitempty"               jsonschema:"description=ssh: name of a non-ssh upstream to dial the bastion through"`
+	Via               string `json:"via,omitempty"               yaml:"via,omitempty"               jsonschema:"description=ssh: name of a non-ssh upstream to dial the bastion through" jsonschema_extras:"x-ref=upstreams"`
 
 	// OpenConnect VPN fields; valid only when Type is "openconnect". Login
 	// credentials come from Auth.
@@ -67,8 +67,8 @@ type Upstream struct {
 // HTTP Basic auth on the upstream CONNECT request, or the openconnect
 // login. Either may be a secret reference (see package secret).
 type UpstreamAuth struct {
-	Username string `json:"username" yaml:"username" jsonschema:"description=literal or secret reference (op://... | keychain://service/account | cmd:...)"`
-	Password string `json:"password" yaml:"password" jsonschema:"description=literal or secret reference (op://... | keychain://service/account | cmd:...)"`
+	Username string `json:"username" yaml:"username" jsonschema:"description=literal or secret reference (op://... | keychain://service/account | cmd:...)" jsonschema_extras:"x-secret=true"`
+	Password string `json:"password" yaml:"password" jsonschema:"description=literal or secret reference (op://... | keychain://service/account | cmd:...)" jsonschema_extras:"x-secret=true"`
 }
 
 // UpstreamTLS configures the TLS dial to an HTTPS upstream proxy. It does
@@ -81,5 +81,5 @@ type UpstreamTLS struct {
 // Rule pairs a host pattern with the name of an upstream defined above.
 type Rule struct {
 	Match    string `json:"match"    yaml:"match"    jsonschema:"description=exact host or *.suffix wildcard"`
-	Upstream string `json:"upstream" yaml:"upstream"`
+	Upstream string `json:"upstream" yaml:"upstream" jsonschema_extras:"x-ref=upstreams"`
 }

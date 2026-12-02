@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -426,5 +427,105 @@ func TestValidate_TCPListener(t *testing.T) {
 				t.Fatalf("err=%v want substring %q", err, tc.msg)
 			}
 		})
+	}
+}
+
+func TestValidateAll_ReportsEveryError(t *testing.T) {
+	c := config.Config{
+		Listen:    "not-an-addr",
+		Upstreams: map[string]config.Upstream{"j": {Type: "socks5", Addr: "127.0.0.1:1080"}},
+		Rules:     []config.Rule{{Match: "x.io", Upstream: "ghost"}},
+		Listeners: []config.Listener{{Listen: ""}},
+	}
+
+	var paths []string
+	for _, e := range c.ValidateAll() {
+		paths = append(paths, e.Path)
+	}
+
+	want := []string{"listen", "rules[0].upstream", "listeners[0].listen"}
+	if !slices.Equal(paths, want) {
+		t.Fatalf("paths=%v, want %v", paths, want)
+	}
+}
+
+func TestValidateAll_SeveralErrorsInOneUpstream(t *testing.T) {
+	c := cfgWith(map[string]config.Upstream{
+		"a": {Type: "ssh", KeyFile: "/tmp/id", Via: "b"},
+		"b": {Type: "ssh", Host: "b.example.com", KeyFile: "/tmp/id"},
+	}, config.Rule{Match: "a.io", Upstream: "a"}, config.Rule{Match: "b.io", Upstream: "b"})
+
+	errs := c.ValidateAll()
+
+	got := make([][2]string, 0, len(errs))
+	for _, e := range errs {
+		got = append(got, [2]string{e.Path, e.Message})
+	}
+
+	want := [][2]string{
+		{"upstreams.a.host", "required for ssh"},
+		{"upstreams.a.via", `cannot chain through ssh upstream "b"`},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("errors=%v, want %v", got, want)
+	}
+
+	if err := c.Validate(); err == nil || err.Error() != "upstreams.a: host: required for ssh" {
+		t.Fatalf("Validate=%v", err)
+	}
+}
+
+func TestValidateAll_PathsForWholeUpstreamErrors(t *testing.T) {
+	c := cfgWith(map[string]config.Upstream{"x": {Type: "ssh", Host: "h"}})
+
+	errs := c.ValidateAll()
+	if len(errs) != 2 {
+		t.Fatalf("errs=%v", errs)
+	}
+
+	if errs[0].Path != "upstreams.x.keyFile" ||
+		errs[0].Error() != "upstreams.x: keyFile or identityAgent: at least one required for ssh" {
+		t.Errorf("errs[0]=%q %q", errs[0].Path, errs[0].Error())
+	}
+
+	if errs[1].Path != "upstreams.x" || !strings.HasPrefix(errs[1].Message, "unreferenced ssh upstream") {
+		t.Errorf("errs[1]=%q %q", errs[1].Path, errs[1].Message)
+	}
+}
+
+func TestValidate_FirstErrorIsDeterministic(t *testing.T) {
+	ups := map[string]config.Upstream{}
+	for _, n := range []string{"e", "d", "c", "b", "a"} {
+		ups[n] = config.Upstream{Type: "socks5"}
+	}
+
+	c := cfgWith(ups)
+	for range 20 {
+		if err := c.Validate(); err == nil || err.Error() != "upstreams.a: addr: required for socks5" {
+			t.Fatalf("Validate=%v", err)
+		}
+	}
+}
+
+func TestLoadRawBytes_KeepsLoadChecks(t *testing.T) {
+	cases := map[string]string{
+		"missing version": "listen: 127.0.0.1:1\n",
+		"socks5Listen":    "version: 1\nupstreams:\n  j:\n    type: ssh\n    socks5Listen: 127.0.0.1:1\n",
+	}
+	for name, yml := range cases {
+		if _, err := config.LoadRawBytes([]byte(yml)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestLoadRawBytes_SkipsValidate(t *testing.T) {
+	raw, err := config.LoadRawBytes([]byte("version: 1\nupstreams:\n  j: {type: socks5}\n"))
+	if err != nil {
+		t.Fatalf("LoadRawBytes: %v", err)
+	}
+
+	if raw.LogLevel != "" || raw.Upstreams["j"].Type != "socks5" {
+		t.Fatalf("raw=%+v", raw)
 	}
 }

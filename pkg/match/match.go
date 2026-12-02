@@ -86,6 +86,25 @@ func (m *Matcher) First(host string) (*Rule, bool) {
 	return &m.rules[bestIdx], true
 }
 
+// Matches returns the index of every rule that matches host, in rule
+// order, or nil. The first is the rule First returns; the others never
+// apply to host. It scans every rule, so it is for the UI, not the request
+// path.
+func (m *Matcher) Matches(host string) []int {
+	h := stripPort(strings.ToLower(host))
+
+	var out []int
+
+	for i, r := range m.rules {
+		p := strings.ToLower(r.Pattern)
+		if p == h || strings.HasPrefix(p, "*.") && strings.HasSuffix(h, p[1:]) {
+			out = append(out, i)
+		}
+	}
+
+	return out
+}
+
 // stripPort removes a trailing ":port" from host, correctly handling
 // bracketed IPv6 literals such as "[::1]:443".
 func stripPort(host string) string {

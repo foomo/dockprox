@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -41,6 +44,7 @@ type Resolver struct {
 
 	mu    sync.Mutex
 	cache map[string]string
+	group singleflight.Group
 }
 
 // Option configures a Resolver.
@@ -82,6 +86,18 @@ func Check(s string) error { return Default().Check(s) }
 // Resolve calls Default().Resolve.
 func Resolve(ctx context.Context, s string) (string, error) { return Default().Resolve(ctx, s) }
 
+// Error is a secret reference that could not be checked or resolved.
+type Error struct {
+	// Ref is the reference, which names where the secret lives, not the
+	// secret.
+	Ref string
+	Err error
+}
+
+func (e *Error) Error() string { return "secret " + e.Ref + ": " + e.Err.Error() }
+
+func (e *Error) Unwrap() error { return e.Err }
+
 // Check reports whether s can be resolved on this machine: it parses the
 // reference and finds the tool it needs, without running it, so it does not
 // trigger an unlock prompt. Literals and enabled cmd: always pass.
@@ -92,7 +108,7 @@ func (r *Resolver) Check(s string) error {
 	}
 
 	if _, err := r.lookPath(args[0]); err != nil {
-		return fmt.Errorf("secret %s: %w", s, err)
+		return &Error{Ref: s, Err: err}
 	}
 
 	return nil
@@ -117,17 +133,25 @@ func (r *Resolver) Resolve(ctx context.Context, s string) (string, error) {
 		return v, nil
 	}
 
-	v, err = r.run(ctx, args)
+	// Concurrent first lookups share one run, so parallel connections
+	// start one `op read` (and one unlock prompt), not one each.
+	out, err, _ := r.group.Do(s, func() (any, error) {
+		v, err := r.run(ctx, args)
+		if err != nil {
+			return "", err
+		}
+
+		r.mu.Lock()
+		r.cache[s] = v
+		r.mu.Unlock()
+
+		return v, nil
+	})
 	if err != nil {
-		// The reference names where the secret lives, not the secret.
-		return "", fmt.Errorf("secret %s: %w", s, err)
+		return "", &Error{Ref: s, Err: err}
 	}
 
-	r.mu.Lock()
-	r.cache[s] = v
-	r.mu.Unlock()
-
-	return v, nil
+	return out.(string), nil //nolint:forcetypeassert // the func returns a string
 }
 
 // command returns the argv that resolves s, or nil when s is a literal.
@@ -191,16 +215,27 @@ func (r *Resolver) run(ctx context.Context, args []string) (string, error) {
 	return strings.TrimRight(string(out), "\r\n"), nil
 }
 
-func (r *Resolver) lookPath(name string) (string, error) {
+// FindExecutable returns the path of the executable name, looked up in
+// $PATH and then in dirs, which covers an app started without the shell's
+// PATH.
+func FindExecutable(name string, dirs []string) (string, bool) {
 	if p, err := exec.LookPath(name); err == nil {
-		return p, nil
+		return p, true
 	}
 
-	for _, dir := range r.searchDirs {
-		p := dir + "/" + name
+	for _, dir := range dirs {
+		p := filepath.Join(dir, name)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-			return p, nil
+			return p, true
 		}
+	}
+
+	return "", false
+}
+
+func (r *Resolver) lookPath(name string) (string, error) {
+	if p, ok := FindExecutable(name, r.searchDirs); ok {
+		return p, nil
 	}
 
 	err := fmt.Errorf("%s not found in $PATH or %v", name, r.searchDirs)

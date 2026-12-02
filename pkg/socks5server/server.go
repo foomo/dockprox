@@ -3,10 +3,10 @@ package socks5server
 import (
 	"context"
 	"net"
-	"sync"
+
+	"github.com/foomo/dockprox/internal/serve"
 
 	"github.com/charmbracelet/log"
-	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 )
@@ -15,13 +15,12 @@ import (
 type Options struct {
 	// Listen is the address the server binds to (e.g. "127.0.0.1:1080").
 	Listen string
-	// Matcher maps hosts to upstream names.
-	Matcher *match.Matcher
-	// Registry resolves upstream names to Dialers.
-	Registry *upstream.Registry
+	// Router picks the Dialer for each requested host. Required without
+	// Dialer.
+	Router upstream.Router
 	// Dialer, when set, handles every connection regardless of host. This
-	// is the per-tunnel listener mode; Matcher and Registry are then
-	// unused and may be nil.
+	// is the per-tunnel listener mode; Router is then unused and may be
+	// nil.
 	Dialer upstream.Dialer
 	// Logger receives structured log lines. Required.
 	Logger *log.Logger
@@ -31,7 +30,6 @@ type Options struct {
 // blocks until the context is cancelled or the listener closes.
 type Server struct {
 	opts Options
-	mu   sync.Mutex
 	ln   net.Listener
 }
 
@@ -44,14 +42,8 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 		return nil, errors.New("logger required")
 	}
 
-	if opts.Dialer == nil {
-		if opts.Matcher == nil {
-			return nil, errors.New("matcher required")
-		}
-
-		if opts.Registry == nil {
-			return nil, errors.New("registry required")
-		}
+	if opts.Dialer == nil && opts.Router == nil {
+		return nil, errors.New("dialer or router required")
 	}
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", opts.Listen)
@@ -63,70 +55,19 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 }
 
 // Addr returns the listener's resolved address (host:port).
-func (s *Server) Addr() string {
-	s.mu.Lock()
-	ln := s.ln
-	s.mu.Unlock()
+func (s *Server) Addr() string { return s.ln.Addr().String() }
 
-	if ln == nil {
-		return ""
-	}
-
-	return ln.Addr().String()
-}
-
-// Close releases the listener. Idempotent.
-func (s *Server) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.ln == nil {
-		return nil
-	}
-
-	return s.ln.Close()
-}
+// Close releases the listener.
+func (s *Server) Close() error { return s.ln.Close() }
 
 // Serve accepts connections until ctx is cancelled or the listener closes.
-func (s *Server) Serve(ctx context.Context) error {
-	s.mu.Lock()
-	ln := s.ln
-	s.mu.Unlock()
-
-	if ln == nil {
-		return errors.New("listener closed")
-	}
-
-	go func() {
-		<-ctx.Done()
-
-		_ = s.Close()
-	}()
-
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil //nolint:nilerr // graceful shutdown on ctx cancel
-			}
-
-			return errors.Wrap(err, "accept")
-		}
-
-		go s.handle(ctx, c)
-	}
-}
+// The listener is closed before Serve returns.
+func (s *Server) Serve(ctx context.Context) error { return serve.Accept(ctx, s.ln, s.handle) }
 
 func (s *Server) pick(host string) upstream.Dialer {
 	if s.opts.Dialer != nil {
 		return s.opts.Dialer
 	}
 
-	if r, ok := s.opts.Matcher.First(host); ok {
-		if d, ok := s.opts.Registry.Get(r.Upstream); ok {
-			return d
-		}
-	}
-
-	return s.opts.Registry.Direct()
+	return s.opts.Router.Route(host)
 }

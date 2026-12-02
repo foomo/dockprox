@@ -11,7 +11,7 @@
     "@catppuccin/vitepress": "0.1.4"
   },
   "overrides": {
-    "vite": "6.4.4",
+    "vite": "6.4.5",
     "postcss": "8.5.23",
     "nanoid": "3.3.18",
     "esbuild": "0.25.0",

@@ -577,3 +577,85 @@ func TestNew_TunNeedsSudoers(t *testing.T) {
 		t.Fatalf("tun=%v sudo=%q ocproxy=%q vpncScript=%q", c.tun, c.sudo, c.ocproxy, c.vpncScript)
 	}
 }
+
+func TestClient_UpWithDoneContextStartsNothing(t *testing.T) {
+	c, logFile := fakeTunClient(t, "tun")
+	c.route = "/sbin/route"
+
+	if err := os.WriteFile(c.gatewayFile, []byte("198.51.100.9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.Down()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := c.Up(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Up with a done context: err=%v, want context.Canceled", err)
+	}
+
+	if _, err := os.Stat(logFile); !os.IsNotExist(err) {
+		t.Fatalf("sudo ran for a cancelled Up: %q", sudoLog(t, logFile))
+	}
+
+	if _, err := c.Get(t.Context()); !errors.Is(err, ErrDisconnected) {
+		t.Fatalf("Get after a cancelled Up: err=%v, want ErrDisconnected (hold kept)", err)
+	}
+}
+
+func TestClient_StartChecksCallerContext(t *testing.T) {
+	c, logFile := fakeTunClient(t, "tun")
+	c.route = "/sbin/route"
+
+	if err := os.WriteFile(c.gatewayFile, []byte("198.51.100.9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := c.start(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("start with a done context: err=%v, want context.Canceled", err)
+	}
+
+	if _, err := os.Stat(logFile); !os.IsNotExist(err) {
+		t.Fatalf("start with a done context ran sudo: %q", sudoLog(t, logFile))
+	}
+}
+
+func TestClient_LastError(t *testing.T) {
+	c := fakeClient(t, "ok", "wrong")
+
+	_, err := c.Get(t.Context())
+	if err == nil {
+		t.Fatal("Get succeeded with the wrong password")
+	}
+
+	if got := c.LastError(); !errors.Is(got, err) {
+		t.Fatalf("LastError()=%v, want %v", got, err)
+	}
+
+	c.password = "secret"
+
+	if err := c.Up(t.Context()); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after success, want nil", got)
+	}
+
+	c.Down()
+	c.password = "wrong"
+
+	if err := c.Up(t.Context()); err == nil {
+		t.Fatal("Up succeeded with the wrong password")
+	}
+
+	c.Down()
+
+	if got := c.LastError(); got != nil {
+		t.Fatalf("LastError()=%v after Down, want nil", got)
+	}
+}

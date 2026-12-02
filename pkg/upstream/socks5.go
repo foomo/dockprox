@@ -3,6 +3,7 @@ package upstream
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -35,13 +36,9 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 		return nil, err
 	}
 
-	port, err := strconv.Atoi(portStr)
+	port, err := strconv.ParseUint(portStr, 10, 16)
 	if err != nil {
 		return nil, errors.Wrap(err, "port")
-	}
-
-	if port < 0 || port > 0xFFFF {
-		return nil, errors.New("port out of range")
 	}
 
 	username, password, err := resolveAuth(ctx, d.cfg.Auth)
@@ -101,7 +98,7 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 		}
 
 		if resp[1] != 0x00 {
-			return nil, errors.Errorf("socks5 auth rejected (code %d)", resp[1])
+			return nil, fmt.Errorf("%w (code %d)", ErrSocks5AuthRejected, resp[1])
 		}
 	}
 
@@ -139,10 +136,7 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 		}
 	}
 
-	pb := make([]byte, 2)
-	binary.BigEndian.PutUint16(pb, uint16(port))
-
-	req = append(req, pb...)
+	req = binary.BigEndian.AppendUint16(req, uint16(port))
 	if _, err := c.Write(req); err != nil {
 		return nil, err
 	}
@@ -153,7 +147,7 @@ func (d *Socks5Dialer) Dial(ctx context.Context, hostPort string) (net.Conn, err
 	}
 
 	if head[1] != 0x00 {
-		return nil, errors.Errorf("socks5 connect failed: code %d", head[1])
+		return nil, &Socks5ReplyError{Code: head[1]}
 	}
 
 	switch head[3] {

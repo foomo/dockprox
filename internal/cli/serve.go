@@ -10,8 +10,8 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/listener"
-	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/proxy"
+	"github.com/foomo/dockprox/pkg/supervisor"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
@@ -59,38 +59,22 @@ func runServe(cmd *cobra.Command, f *serveFlags) error {
 	logger.SetLevel(config.LevelFromString(cfg.LogLevel))
 	log.SetDefault(logger)
 
-	reg, err := upstream.NewRegistry(cfg)
+	routes, pool, err := supervisor.Build(cfg)
 	if err != nil {
-		return errors.Wrap(err, "registry")
+		return err
 	}
-	defer reg.Close()
-
-	known := map[string]struct{}{}
-	for n := range cfg.Upstreams {
-		known[n] = struct{}{}
-	}
-
-	rules := make([]match.Rule, 0, len(cfg.Rules))
-	for _, r := range cfg.Rules {
-		rules = append(rules, match.Rule{Pattern: r.Match, Upstream: r.Upstream})
-	}
-
-	m, err := match.New(rules, known)
-	if err != nil {
-		return errors.Wrap(err, "matcher")
-	}
+	defer pool.Close()
 
 	srv, err := proxy.NewServer(cmd.Context(), proxy.Options{
-		Listen:   cfg.Listen,
-		Matcher:  m,
-		Registry: reg,
-		Logger:   logger,
+		Listen: cfg.Listen,
+		Router: routes,
+		Logger: logger,
 	})
 	if err != nil {
 		return err
 	}
 
-	tunnels, err := tunnelListeners(cmd.Context(), cfg, reg, m, logger)
+	tunnels, err := tunnelListeners(cmd.Context(), cfg, pool, routes, logger)
 	if err != nil {
 		return err
 	}
@@ -112,19 +96,21 @@ func runServe(cmd *cobra.Command, f *serveFlags) error {
 }
 
 // tunnelListeners binds every configured listener (SOCKS5 or TCP forward).
-// A pinned listener is bound to its upstream's dialer; an unpinned one
-// routes by m like the HTTP proxy.
+// A pinned listener is bound to its upstream's dialer from pool; an
+// unpinned one routes by r like the HTTP proxy.
 func tunnelListeners(
 	ctx context.Context,
 	cfg *config.Config,
-	reg *upstream.Registry,
-	m *match.Matcher,
+	pool *supervisor.Pool,
+	r upstream.Router,
 	logger *log.Logger,
 ) ([]listener.Server, error) {
 	var servers []listener.Server
 
 	for _, l := range cfg.Listeners {
-		srv, err := listener.New(ctx, l, reg, m, logger)
+		pinned, _ := pool.Get(l.Upstream)
+
+		srv, err := listener.New(ctx, l, pinned, r, logger)
 		if err != nil {
 			for _, s := range servers {
 				_ = s.Close()
@@ -180,12 +166,12 @@ func loadConfig(f *serveFlags) (*config.Config, error) {
 	}
 
 	for _, r := range f.rules {
-		i := strings.IndexByte(r, '=')
-		if i <= 0 {
+		match, up, ok := strings.Cut(r, "=")
+		if !ok || match == "" {
 			return nil, errors.Errorf("rule %q: expected PATTERN=UPSTREAM", r)
 		}
 
-		cfg.Rules = append(cfg.Rules, config.Rule{Match: r[:i], Upstream: r[i+1:]})
+		cfg.Rules = append(cfg.Rules, config.Rule{Match: match, Upstream: up})
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -196,12 +182,11 @@ func loadConfig(f *serveFlags) (*config.Config, error) {
 }
 
 func parseUpstreamFlag(s string) (string, config.Upstream, error) {
-	i := strings.IndexByte(s, '=')
-	if i <= 0 {
+	name, raw, ok := strings.Cut(s, "=")
+	if !ok || name == "" {
 		return "", config.Upstream{}, errors.Errorf("upstream %q: expected NAME=URL", s)
 	}
 
-	name, raw := s[:i], s[i+1:]
 	switch {
 	case strings.HasPrefix(raw, "socks5://"):
 		return name, config.Upstream{Type: config.UpstreamSocks5, Addr: strings.TrimPrefix(raw, "socks5://")}, nil

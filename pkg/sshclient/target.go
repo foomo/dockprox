@@ -142,6 +142,17 @@ func (t *Target) keySigner(ctx context.Context) (ssh.Signer, error) {
 	return signer, errors.Wrapf(err, "keyFile %s", t.KeyFile)
 }
 
+// AgentError is an ssh agent that is unset, missing or not answering.
+// Op says what failed, such as "dial agent /path/to/sock".
+type AgentError struct {
+	Op  string
+	Err error
+}
+
+func (e *AgentError) Error() string { return e.Op + ": " + e.Err.Error() }
+
+func (e *AgentError) Unwrap() error { return e.Err }
+
 // agentSocket resolves IdentityAgent to a socket path and checks it
 // exists. It returns "" when no agent is configured.
 func (t *Target) agentSocket() (string, error) {
@@ -153,12 +164,12 @@ func (t *Target) agentSocket() (string, error) {
 	if path == config.IdentityAgentEnv {
 		path = os.Getenv(config.IdentityAgentEnv)
 		if path == "" {
-			return "", errors.New("identityAgent: $SSH_AUTH_SOCK is empty")
+			return "", &AgentError{Op: "identityAgent", Err: errors.New("$SSH_AUTH_SOCK is empty")}
 		}
 	}
 
 	if _, err := os.Stat(path); err != nil { //nolint:gosec // Trusted path
-		return "", errors.Wrap(err, "identityAgent")
+		return "", &AgentError{Op: "identityAgent", Err: err}
 	}
 
 	return path, nil

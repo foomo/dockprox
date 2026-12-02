@@ -290,7 +290,7 @@ sudoers entry. Install it once, either from the terminal:
 dockprox tun install
 ```
 
-or from the menu bar: Settings > Install VPN sudoers. Both ask for your
+or in the menu bar app: Settings → VPN tun mode → Install…. Both ask for your
 password once and write `/etc/sudoers.d/dockprox`, validated by `visudo`:
 
 ```

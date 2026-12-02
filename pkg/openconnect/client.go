@@ -93,6 +93,8 @@ type Client struct {
 	proc      *process
 	lastErr   error
 	lastErrAt time.Time
+	// failed mirrors lastErr for LastError, which must not wait on mu.
+	failed atomic.Pointer[error]
 
 	state    atomic.Int32
 	onChange atomic.Pointer[func()]
@@ -117,6 +119,24 @@ type process struct {
 // ErrDisconnected is returned by Get while the VPN is held down by Down, or
 // when it would have to start with autoconnect off.
 var ErrDisconnected = errors.New("openconnect: disconnected")
+
+// ErrExited is returned when openconnect exits before the tunnel is up,
+// typically a refused login; the error text has its output.
+var ErrExited = errors.New("openconnect exited")
+
+// ErrTunnelNotUp is returned when the tunnel does not come up in time.
+var ErrTunnelNotUp = errors.New("openconnect: tunnel not up")
+
+// ToolMissingError is returned when openconnect or ocproxy is not
+// installed.
+type ToolMissingError struct {
+	Name string
+	Dirs []string
+}
+
+func (e *ToolMissingError) Error() string {
+	return fmt.Sprintf("%s not found in $PATH or %v (brew install openconnect ocproxy)", e.Name, e.Dirs)
+}
 
 // New returns a Client for an openconnect upstream. The binaries are
 // resolved here so a missing install fails at startup, not on first use;
@@ -183,6 +203,17 @@ func (c *Client) State() sshclient.ConnState {
 	return sshclient.ConnState(c.state.Load())
 }
 
+// LastError returns the error of the last failed start, or nil when none
+// failed since the last successful start or Down. A cancelled start
+// records nothing. It takes no lock.
+func (c *Client) LastError() error {
+	if p := c.failed.Load(); p != nil {
+		return *p
+	}
+
+	return nil
+}
+
 // OnStateChange registers fn to be called whenever State changes. fn runs
 // synchronously, possibly while Get holds its lock, so it must not call back
 // into the Client other than State.
@@ -222,6 +253,12 @@ func (c *Client) Resolver() *net.Resolver {
 // Up clears a Down and brings the VPN up, blocking like Get, whether or not
 // autoconnect is on.
 func (c *Client) Up(ctx context.Context) error {
+	// A done ctx means the caller gave up before this ran; leave a Down in
+	// place rather than clearing it for a start that will not happen.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	c.held.Store(false)
 
 	_, err := c.get(ctx, true)
@@ -248,7 +285,7 @@ func (c *Client) Down() {
 		c.proc = nil
 	}
 
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(sshclient.ConnUnknown)
 }
 
@@ -314,17 +351,18 @@ func (c *Client) get(ctx context.Context, explicit bool) (string, error) {
 
 	p, err := c.start(sctx)
 	if err != nil {
-		c.setState(sshclient.ConnDisconnected)
-
+		// Recorded before the state change so observers see both.
 		if sctx.Err() == nil {
-			c.lastErr, c.lastErrAt = err, time.Now()
+			c.setLastErr(err)
 		}
+
+		c.setState(sshclient.ConnDisconnected)
 
 		return "", err
 	}
 
 	c.proc = p
-	c.lastErr = nil
+	c.setLastErr(nil)
 	c.setState(sshclient.ConnConnected)
 
 	return p.addr, nil
@@ -358,6 +396,12 @@ func (c *Client) start(ctx context.Context) (*process, error) {
 	password, err := secret.Resolve(ctx, c.password)
 	if err != nil {
 		return nil, errors.Wrap(err, "password")
+	}
+
+	// The process runs under c.ctx, not ctx, so check the caller here: a
+	// start nobody waits for any more must not touch routes or spawn.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	c.clearStaleRoute()
@@ -407,7 +451,7 @@ func (c *Client) start(ctx context.Context) (*process, error) {
 	for {
 		select {
 		case <-p.done:
-			return nil, errors.Errorf("openconnect exited (%s): %s", cmd.ProcessState, out.String())
+			return nil, fmt.Errorf("%w (%s): %s", ErrExited, cmd.ProcessState, out.String())
 		case <-ctx.Done():
 			c.stop(p)
 			return nil, errors.Wrap(ctx.Err(), "openconnect")
@@ -416,7 +460,7 @@ func (c *Client) start(ctx context.Context) (*process, error) {
 			return nil, errors.New("openconnect: closed")
 		case <-deadline.C:
 			c.stop(p)
-			return nil, errors.Errorf("openconnect: tunnel not up after %s: %s", connectTimeout, out.String())
+			return nil, fmt.Errorf("%w after %s: %s", ErrTunnelNotUp, connectTimeout, out.String())
 		case <-tick.C:
 			if c.ready(ctx, p) {
 				p.up.Store(true)
@@ -676,11 +720,22 @@ func checkSudo(ctx context.Context, sudo, openconnect, kill, route string) error
 
 	for _, cmd := range checks {
 		if err := exec.CommandContext(ctx, sudo, append([]string{"-n", "-l"}, cmd...)...).Run(); err != nil { //nolint:gosec // binaries from lookPath
-			return fmt.Errorf("%w: run \"dockprox tun install\" or use the menu bar's Settings > Install VPN sudoers (writes %s)", ErrSudoers, SudoersPath)
+			return fmt.Errorf("%w: run \"dockprox tun install\" or install it in the menu bar app (Settings > VPN tun mode; writes %s)", ErrSudoers, SudoersPath)
 		}
 	}
 
 	return nil
+}
+
+// setLastErr records the outcome of a start. Callers hold mu.
+func (c *Client) setLastErr(err error) {
+	c.lastErr, c.lastErrAt = err, time.Now()
+
+	if err == nil {
+		c.failed.Store(nil)
+	} else {
+		c.failed.Store(&err)
+	}
 }
 
 func (c *Client) setState(s sshclient.ConnState) {
@@ -694,18 +749,11 @@ func (c *Client) setState(s sshclient.ConnState) {
 }
 
 func lookPath(name string) (string, error) {
-	if p, err := exec.LookPath(name); err == nil {
+	if p, ok := secret.FindExecutable(name, searchDirs); ok {
 		return p, nil
 	}
 
-	for _, dir := range searchDirs {
-		p := filepath.Join(dir, name)
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-			return p, nil
-		}
-	}
-
-	return "", errors.Errorf("%s not found in $PATH or %v (brew install openconnect ocproxy)", name, searchDirs)
+	return "", &ToolMissingError{Name: name, Dirs: searchDirs}
 }
 
 // freePort returns a currently unused loopback port for ocproxy.

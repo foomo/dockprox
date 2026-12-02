@@ -27,3 +27,15 @@ rules:
 	fmt.Println(c.Listen, len(c.Rules))
 	// Output: 127.0.0.1:8888 1
 }
+
+func ExampleLoadRawBytes() {
+	raw, err := config.LoadRawBytes([]byte("version: 1\nrules: []\n"))
+	if err != nil {
+		fmt.Println("load:", err)
+		return
+	}
+
+	c := config.WithDefaults(raw)
+	fmt.Printf("raw=%q defaults=%q\n", raw.Listen, c.Listen)
+	// Output: raw="" defaults="127.0.0.1:8888"
+}

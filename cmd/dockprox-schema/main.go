@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/foomo/dockprox/pkg/config"
-	"github.com/invopop/jsonschema"
 )
 
 func main() {
@@ -15,13 +14,7 @@ func main() {
 
 	flag.Parse()
 
-	r := &jsonschema.Reflector{
-		Anonymous:                 true,
-		AllowAdditionalProperties: false,
-	}
-	schema := r.Reflect(&config.Config{})
-
-	buf, err := json.MarshalIndent(schema, "", "  ")
+	buf, err := json.MarshalIndent(config.Schema(), "", "  ")
 	if err != nil {
 		log.Fatalf("marshal: %v", err)
 	}

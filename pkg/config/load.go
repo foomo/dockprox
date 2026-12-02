@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/knadh/koanf/parsers/yaml"
-	"github.com/knadh/koanf/providers/file"
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/knadh/koanf/v2"
 	"github.com/pkg/errors"
@@ -36,23 +35,28 @@ func Load(r io.Reader) (*Config, error) {
 // LoadBytes parses YAML from buf, merges it over Defaults, and returns the
 // validated Config.
 func LoadBytes(buf []byte) (*Config, error) {
-	k := koanf.New(".")
-	if err := k.Load(rawbytes.Provider(buf), yaml.Parser()); err != nil {
-		return nil, errors.Wrap(err, "parse yaml")
+	raw, err := LoadRawBytes(buf)
+	if err != nil {
+		return nil, err
 	}
 
-	return finalize(k)
+	c := WithDefaults(raw)
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+
+	return c, nil
 }
 
 // LoadFile reads path as YAML, merges it over Defaults, and returns the
 // validated Config.
 func LoadFile(path string) (*Config, error) {
-	k := koanf.New(".")
-	if err := k.Load(file.Provider(path), yaml.Parser()); err != nil {
+	buf, err := os.ReadFile(path)
+	if err != nil {
 		return nil, errors.Wrap(err, "load file")
 	}
 
-	return finalize(k)
+	return LoadBytes(buf)
 }
 
 // LoadStdin reads YAML from os.Stdin and returns the validated Config.
@@ -60,13 +64,46 @@ func LoadStdin() (*Config, error) {
 	return Load(os.Stdin)
 }
 
-func finalize(k *koanf.Koanf) (*Config, error) {
-	// Checked on the raw keys: Defaults would otherwise mask a missing version.
+// LoadRawBytes parses YAML from buf without merging it over Defaults and
+// without Validate, so fields the file omits stay empty. It still rejects a
+// missing or unsupported version and the removed socks5Listen.
+func LoadRawBytes(buf []byte) (*Config, error) {
+	k := koanf.New(".")
+	if err := k.Load(rawbytes.Provider(buf), yaml.Parser()); err != nil {
+		return nil, errors.Wrap(err, "parse yaml")
+	}
+
+	return parseRaw(k)
+}
+
+// WithDefaults returns a copy of raw with the fields it leaves empty set
+// from Defaults. Nested values are shared with raw.
+func WithDefaults(raw *Config) *Config {
+	c := *raw
+	d := Defaults()
+
+	if c.Version == 0 {
+		c.Version = d.Version
+	}
+
+	if c.Listen == "" {
+		c.Listen = d.Listen
+	}
+
+	if c.LogLevel == "" {
+		c.LogLevel = d.LogLevel
+	}
+
+	return &c
+}
+
+func parseRaw(k *koanf.Koanf) (*Config, error) {
+	// Checked on the raw keys: a zero Version could also mean "unset".
 	if !k.Exists("version") {
 		return nil, errors.Errorf("version: required, add `version: %d`", Version)
 	}
 
-	c := Defaults()
+	c := &Config{}
 	if err := k.UnmarshalWithConf("", c, koanf.UnmarshalConf{Tag: "yaml"}); err != nil {
 		return nil, errors.Wrap(err, "unmarshal")
 	}
@@ -82,10 +119,6 @@ func finalize(k *koanf.Koanf) (*Config, error) {
 			return nil, errors.Errorf(
 				"upstreams.%s.socks5Listen: removed, add `listeners: [{listen: ..., upstream: %s}]` instead", name, name)
 		}
-	}
-
-	if err := c.Validate(); err != nil {
-		return nil, err
 	}
 
 	return c, nil

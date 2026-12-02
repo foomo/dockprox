@@ -165,7 +165,7 @@ Full reference: [docs/guide/configuration.md](docs/guide/configuration.md) · JS
 
 ## macOS menu bar app
 
-A native menu bar (tray) app ships as a separate `dockprox-menubar` binary (macOS only, Wails-backed). It runs a dockprox proxy in-process and shows its listeners and upstreams in the system tray: click a listener to start/stop it, an ssh or openconnect upstream to connect/disconnect it. Proxy lifecycle, Chrome Sandbox, Autoconnect and Start at Login live under **Settings**.
+A native menu bar (tray) app ships as a separate `dockprox-menubar` binary (macOS only, Wails-backed). It runs a dockprox proxy in-process. The menu bar menu shows the status and opens and closes ssh and openconnect connections; a window holds the rest: Overview with Check a host, Routes, Connections, Local ports and Settings.
 
 ```shell
 brew install --cask foomo/tap/dockprox-menubar

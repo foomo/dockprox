@@ -108,9 +108,10 @@ func TestResolve_LookupHit(t *testing.T) {
 	dotPath := filepath.Join(home, ".dockprox.yaml")
 	require.NoError(t, os.WriteFile(dotPath, []byte("version: 1\nlisten: 127.0.0.1:2\n"), 0o600))
 
-	path, err := menubar.Resolve()
+	path, created, err := menubar.Resolve()
 	require.NoError(t, err)
 	assert.Equal(t, dotPath, path)
+	assert.False(t, created)
 }
 
 func TestResolve_BootstrapsWhenMissing(t *testing.T) {
@@ -118,9 +119,10 @@ func TestResolve_BootstrapsWhenMissing(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
 
-	path, err := menubar.Resolve()
+	path, created, err := menubar.Resolve()
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(home, ".dockprox.yaml"), path)
+	assert.True(t, created)
 
 	_, statErr := os.Stat(path)
 	require.NoError(t, statErr)

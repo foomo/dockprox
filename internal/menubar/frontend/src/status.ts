@@ -1,0 +1,137 @@
+// Maps the controller status to what the sidebar card and the Overview
+// status row show. Components only render the result.
+import type { Failure, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
+import { appDataMessage, secretMessage } from "./check";
+
+export type Section = "overview" | "routes" | "connections" | "ports" | "chrome" | "logs" | "settings";
+
+export const sections: { id: Section; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "routes", label: "Routes" },
+  { id: "connections", label: "Connections" },
+  { id: "ports", label: "Local ports" },
+  { id: "chrome", label: "Chrome" },
+  { id: "logs", label: "Logs" },
+  { id: "settings", label: "Settings" },
+];
+
+// Status is the part of StatusView the mapping reads.
+export type Status = Pick<StatusView, "state" | "listenAddr" | "lastError" | "lastFailure" | "configError" | "appliedAt">;
+
+export type Card = {
+  title: string;
+  // alert adds the alert glyph: a failed start or unapplied changes.
+  alert: boolean;
+};
+
+export function card(s: Status | null): Card {
+  switch (s?.state) {
+    case "running":
+      return { title: s.listenAddr ? `Running · ${s.listenAddr}` : "Running", alert: !!s.configError };
+    case "starting":
+      return { title: "Starting…", alert: false };
+    case "stopped":
+      return { title: "Stopped", alert: false };
+    case "error":
+      return { title: "Couldn't start", alert: true };
+    default:
+      return { title: "", alert: false };
+  }
+}
+
+export type Action = "start" | "stop" | "changePort" | "installSudoers" | "openPrivacy" | "showLog";
+
+export type Row = {
+  title: string;
+  detail: string;
+  // raw is the error text under the plain one, so it can be searched.
+  raw?: string;
+  // actions in order; the first is primary.
+  actions: Action[];
+  // disabled names the reason the actions are disabled.
+  disabled?: string;
+  // drift is the second row: the file has changes that are not applied.
+  drift?: string;
+};
+
+// formatTime renders an RFC 3339 time as the user's local hour and minute.
+export function formatTime(iso: string): string {
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+}
+
+export function statusRow(s: Status | null, time: (iso: string) => string = formatTime): Row | null {
+  switch (s?.state) {
+    case "running": {
+      const parts = [s.listenAddr ? `Listening on ${s.listenAddr}` : "", s.appliedAt ? `Config applied ${time(s.appliedAt)}` : ""];
+      return {
+        title: "Dockprox is running",
+        detail: parts.filter(Boolean).join(" · "),
+        actions: ["stop"],
+        drift: s.configError || undefined,
+      };
+    }
+    case "starting":
+      return { title: "Starting Dockprox…", detail: "", actions: ["stop"], disabled: "Starting" };
+    case "stopped":
+      return {
+        title: "Dockprox is stopped",
+        detail: s.listenAddr ? `Traffic sent to ${s.listenAddr} fails until you start it.` : "Traffic sent to Dockprox fails until you start it.",
+        actions: ["start"],
+      };
+    case "error":
+      return startError(s.lastFailure ?? { kind: "other", detail: s.lastError ?? "" }, s.listenAddr ?? "");
+    default:
+      return null;
+  }
+}
+
+// startError explains why Start failed and offers the fix first.
+function startError(f: Failure, listen: string): Row {
+  const raw = f.detail;
+  const row: Row = { title: "Dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["start", "showLog"] };
+
+  switch (f.kind) {
+    case "vpnToolMissing":
+      row.detail = "openconnect is not installed. Install it with: brew install openconnect ocproxy";
+      break;
+    case "tunNeedsSudo":
+      row.detail = "A VPN in tun mode needs the sudoers file, so openconnect can run with sudo.";
+      row.actions = ["installSudoers", "showLog"];
+      break;
+    case "addrInUse": {
+      const addr = f.addr || listen;
+      row.detail = addr ? `${addr} is already in use by another app.` : "The listen address is already in use by another app.";
+      row.actions = ["changePort", "start", "showLog"];
+      break;
+    }
+    case "appDataBlocked":
+      row.detail = appDataMessage(f);
+      row.actions = ["openPrivacy", "start", "showLog"];
+      break;
+    case "secret":
+      row.detail = secretMessage(f.ref);
+      break;
+    case "config":
+      row.detail = "The config file has an error.";
+      break;
+    default:
+      row.detail = raw.split("\n")[0] || "An unknown error stopped it.";
+      row.raw = undefined;
+  }
+
+  return row;
+}
+
+export const actionLabels: Record<Action, string> = {
+  start: "Start",
+  stop: "Stop",
+  changePort: "Change the port",
+  installSudoers: "Install sudoers file…",
+  openPrivacy: "Open Full Disk Access",
+  showLog: "Show log",
+};
+
+// actionLabel names an action; a failed start retries with "Try again".
+export function actionLabel(s: Status | null, a: Action): string {
+  return a === "start" && s?.state === "error" ? "Try again" : actionLabels[a];
+}

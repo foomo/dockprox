@@ -15,3 +15,11 @@ type Dialer interface {
 	// Name returns the upstream's configured name for logging.
 	Name() string
 }
+
+// Router picks the Dialer for a host. It always returns a dialer: the
+// built-in direct dialer when no rule matches. Implementations are safe for
+// concurrent use; pkg/supervisor.Routes is the one that can be swapped at
+// runtime.
+type Router interface {
+	Route(host string) Dialer
+}

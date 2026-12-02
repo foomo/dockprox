@@ -4,28 +4,12 @@ package menubar
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"os"
-	"runtime"
 	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/log"
-	"github.com/foomo/dockprox/pkg/config"
-	"github.com/foomo/dockprox/pkg/openconnect"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
-
-// probeBudget bounds a whole forward-probe round. The probes run
-// concurrently and each is capped at ProbeTimeout, so this is a backstop
-// against a wedged resolver rather than a per-endpoint deadline.
-const probeBudget = 2 * time.Second
-
-// launchTimeout bounds the Chrome launch (profile mkdir plus fork/exec).
-// Both are local, so this only trips if the filesystem is wedged — e.g. a
-// stalled network home directory.
-const launchTimeout = 10 * time.Second
 
 // blinkInterval is how long each frame of the connecting blink shows.
 const blinkInterval = 500 * time.Millisecond
@@ -34,65 +18,61 @@ const blinkInterval = 500 * time.Millisecond
 type Tray struct {
 	app     *application.App
 	systray *application.SystemTray
+	win     *Window
 	ctrl    *ProxyController
 	logger  *log.Logger
-	logPath string
 	busy    atomic.Bool
-	// autostart caches Autostart.IsEnabled() so rebuildMenu never makes
-	// that call on the UI thread.
-	autostart atomic.Bool
-	// forwardUp caches the last ProbeForwards verdict (map[name]bool) so
-	// rebuildMenu never dials on the UI thread. Refreshed off-thread when
-	// the menu opens; nil until the first probe completes.
-	forwardUp atomic.Pointer[map[string]bool]
-	// probing guards against overlapping probes when the menu is opened
-	// repeatedly in quick succession.
-	probing atomic.Bool
 	// blinkStop stops the icon blink while an upstream connects; nil when
 	// not blinking. blinkOn is the frame shown. Both are only touched on
 	// the UI thread.
 	blinkStop chan struct{}
 	blinkOn   bool
+	// notify posts a notification, or is nil when the app cannot (not run
+	// as Dockprox.app). prev is the last snapshot, the base notes are
+	// worked out against; only touched on the UI thread.
+	notify Notify
+	prev   Status
 }
 
+// Notify posts a macOS notification; id replaces an earlier one with the
+// same id.
+type Notify func(id, title, body string)
+
 // NewTray creates the system tray and wires it to the controller.
-// The tray rebuilds its menu and icon whenever the controller's state changes.
-func NewTray(app *application.App, ctrl *ProxyController, logger *log.Logger, logPath string) *Tray {
+// The tray rebuilds its menu and icon whenever the controller's state
+// changes, and posts upstream state changes through notify, which may be
+// nil.
+func NewTray(app *application.App, ctrl *ProxyController, logger *log.Logger, win *Window, notify Notify) *Tray {
 	t := &Tray{
 		app:     app,
 		systray: app.SystemTray.New(),
+		win:     win,
 		ctrl:    ctrl,
 		logger:  logger,
-		logPath: logPath,
+		notify:  notify,
 	}
 
-	ctrl.OnApproval(newForeground(app, logger).set)
+	ctrl.OnApproval(newForeground(app, logger, win.Visible).set)
 
-	t.refreshAutostart()
-	t.applyIcon(ctrl.Snapshot())
+	first := ctrl.Snapshot()
+	t.prev = first
+	t.applyIcon(first)
 	t.rebuildMenu()
 
 	ctrl.Subscribe(func(s Status) {
 		application.InvokeAsync(func() {
 			t.applyIcon(s)
 			t.rebuildMenu()
+			t.postNotes(s)
 		})
 	})
 
-	// Both click handlers open the menu themselves. Wails only falls back
-	// to native menu tracking when the corresponding handler is nil (see
-	// systrayPreClickCallback), so setting them is what gives us a
-	// Go-side "menu is opening" signal at all — and the left click needs
-	// the explicit OpenMenu it would otherwise have gotten natively.
-	//
-	// Probing dials the network, so it cannot happen inside rebuildMenu
-	// on the UI thread. Kick it off here and rebuild once the verdicts
-	// land: the menu opens immediately showing the previous verdicts,
-	// then updates in place a few hundred milliseconds later.
+	// Both click handlers open the menu themselves: Wails only falls back
+	// to native menu tracking when the handler is nil, and rebuilding on
+	// open shows the latest state.
 	open := func() {
 		t.rebuildMenu()
 		t.systray.OpenMenu()
-		t.refreshForwards()
 	}
 
 	t.systray.OnClick(open)
@@ -121,7 +101,8 @@ func (t *Tray) runBusy(label string, fn func() error) {
 	}
 
 	go func() {
-		if err := fn(); err != nil {
+		err := fn()
+		if err != nil {
 			t.logger.Warn(label, "err", err)
 		}
 
@@ -131,49 +112,75 @@ func (t *Tray) runBusy(label string, fn func() error) {
 			t.applyIcon(t.ctrl.Snapshot())
 			t.rebuildMenu()
 		})
+
+		t.alert(label, err)
 	}()
 }
 
-// refreshForwards probes the configured forwards off the UI thread and
-// rebuilds the menu with the result. A probe already in flight wins; this
-// call then returns immediately rather than queueing a duplicate.
-func (t *Tray) refreshForwards() {
-	if !t.probing.CompareAndSwap(false, true) {
+// postNotes notifies what changed since the last status (see
+// statusNotes). A request for approval always posts. A result posts unless
+// the window is open, which shows it. A failed connect posts unless the
+// window is open or a menu action runs, whose alert says it; an alert
+// (not started, config not applied, port not listening) only unless a menu
+// action runs. Run it on the UI thread.
+func (t *Tray) postNotes(s Status) {
+	notes := statusNotes(t.prev, s)
+	t.prev = s
+
+	if t.notify == nil {
 		return
 	}
 
-	forwards := t.ctrl.Snapshot().Forwards
-	if len(forwards) == 0 {
-		t.probing.Store(false)
+	visible, busy := t.win.Visible(), t.busy.Load()
 
-		return
+	for _, n := range notes {
+		skip := map[string]bool{
+			noteProgress: false,
+			noteResult:   visible,
+			noteFailure:  visible || busy,
+			noteAlert:    busy,
+		}[n.kind]
+		if skip {
+			continue
+		}
+
+		go t.notify(n.id, n.title, n.body)
 	}
-
-	go func() {
-		defer t.probing.Store(false)
-
-		ctx, cancel := context.WithTimeout(context.Background(), probeBudget)
-		defer cancel()
-
-		up := ProbeForwards(ctx, forwards)
-		t.forwardUp.Store(&up)
-
-		application.InvokeAsync(t.rebuildMenu)
-	}()
 }
 
-// refreshAutostart re-reads the autostart state into the cache. Called at
-// startup (before the event loop runs) and after a successful toggle, both
-// of which are off the menu-build path.
-func (t *Tray) refreshAutostart() {
-	enabled, err := t.app.Autostart.IsEnabled()
-	if err != nil {
-		t.logger.Warn("autostart status", "err", err)
+// OpenNote opens the window on the section a clicked notification is
+// about: Connections for a connection, Local ports for a local port, else
+// Overview.
+func OpenNote(app *application.App, win *Window, id string) {
+	win.Show()
+	app.Event.Emit(EventNavigate, noteSection(id))
+}
 
+// alert shows a failed menu action in a dialog: the menu has no room for
+// the reason, and the log is out of sight. Call it off the UI thread:
+// Show waits on the UI thread itself.
+func (t *Tray) alert(action string, err error) {
+	a, ok := failureAlert(action, err)
+	if !ok {
 		return
 	}
 
-	t.autostart.Store(enabled)
+	// An accessory app's dialog opens behind the active app otherwise.
+	application.InvokeSync(func() { _ = activateApp() })
+
+	d := t.app.Dialog.Warning().SetTitle(a.title).SetMessage(a.message)
+
+	if a.privacy {
+		d.AddButton("Open Full Disk Access").OnClick(func() {
+			if err := OpenPrivacySettings(context.Background()); err != nil {
+				t.logger.Warn("open privacy settings", "err", err)
+			}
+		})
+	}
+
+	d.AddButton("Open Dockprox").OnClick(t.win.Show)
+	d.SetDefaultButton(d.AddButton("OK"))
+	d.Show()
 }
 
 // applyIcon sets the tray icon from the proxy lifecycle state alone. It
@@ -240,13 +247,13 @@ func (t *Tray) blinkTick() {
 }
 
 func (t *Tray) setIcon(icon []byte) {
-	if runtime.GOOS == "darwin" {
-		t.systray.SetTemplateIcon(icon)
-	} else {
-		t.systray.SetIcon(icon)
-	}
+	t.systray.SetTemplateIcon(icon)
 }
 
+// rebuildMenu builds the small menu: the version and status lines and the
+// window, the connections to open and close, Check a host, Launch Chrome,
+// Restart and Quit.
+// Everything else lives in the window.
 func (t *Tray) rebuildMenu() {
 	snap := t.ctrl.Snapshot()
 	menu := t.app.NewMenu()
@@ -256,236 +263,57 @@ func (t *Tray) rebuildMenu() {
 			t.logger.Warn("open releases", "err", err)
 		}
 	})
+	menu.Add(menuStatus(snap)).SetEnabled(false)
 
-	if snap.State == StateError && snap.LastError != nil {
-		menu.Add(fmt.Sprintf("⚠️ %s", snap.LastError)).SetEnabled(false)
-	}
-
-	// Tun mode needs a sudoers drop-in, and Start fails for lack of it.
-	// Install it one-time through the macOS authorization dialog, then
-	// Start again.
-	if errors.Is(snap.LastError, openconnect.ErrSudoers) {
-		menu.Add("🔐 Install VPN sudoers…").OnClick(func(_ *application.Context) {
-			t.runBusy("install sudoers", func() error {
-				if err := openconnect.InstallSudoersGUI(context.Background()); err != nil {
-					return err
-				}
-
-				return t.ctrl.Start()
-			})
-		})
-	}
-
-	menu.AddSeparator()
-
-	menu.Add("☎︎ Listeners").SetEnabled(false)
-
-	if snap.ListenAddr != "" {
-		menu.Add("◉ " + snap.ListenAddr).SetEnabled(false)
-	}
-
-	// Listeners, grouped with the HTTP proxy row above: one row each,
-	// click to start/stop it — see tunnelRow.
-	for _, ts := range snap.Tunnels {
-		name := ts.Name
-
-		// Glyph and click action are derived together — see tunnelRow.
-		glyph, label, action := tunnelRow(ts)
-
-		item := menu.Add(glyph + " " + label)
-		item.SetEnabled(snap.State == StateRunning)
-
-		if action == tunnelActionStop {
-			item.OnClick(func(_ *application.Context) {
-				t.runBusy("stop tunnel "+name, func() error {
-					return t.ctrl.StopTunnel(name)
-				})
-			})
-		} else {
-			item.OnClick(func(_ *application.Context) {
-				t.runBusy("start tunnel "+name, func() error {
-					return t.ctrl.StartTunnel(name)
-				})
-			})
-		}
-	}
-
-	// Upstreams: ssh and openconnect connections, click to connect or
-	// disconnect (see upstreamRow), then forwards.
-	if len(snap.Upstreams)+len(snap.Forwards) > 0 {
-		menu.AddSeparator()
-		menu.Add("⬆︎ Upstreams").SetEnabled(false)
-	}
-
-	for _, us := range snap.Upstreams {
-		name := us.Name
-		glyph, label, connect := upstreamRow(us)
-
-		item := menu.Add(glyph + " " + label)
-		item.SetEnabled(snap.State == StateRunning)
-
-		if connect {
-			item.OnClick(func(_ *application.Context) {
-				t.runBusy("connect "+name, func() error {
-					return t.ctrl.ConnectUpstream(name)
-				})
-			})
-		} else {
-			item.OnClick(func(_ *application.Context) {
-				t.runBusy("disconnect "+name, func() error {
-					return t.ctrl.DisconnectUpstream(name)
-				})
-			})
-		}
-	}
-
-	// Forwards: glyph reflecting whether the configured endpoint currently
-	// accepts a connection. They have nothing to connect or disconnect, so
-	// the rows are informational only.
-	up := t.forwardUp.Load()
-
-	if len(snap.Forwards) > 0 {
-		menu.AddSeparator()
-		menu.Add("➡︎ Forwards").SetEnabled(false)
-	}
-
-	for _, fs := range snap.Forwards {
-		// "?" until the first probe returns, so an unprobed forward is not
-		// misreported as down.
-		glyph := "?"
-
-		if up != nil {
-			if reachable, ok := (*up)[fs.Name]; ok {
-				glyph = "○"
-
-				if reachable {
-					glyph = "◉"
-				}
-			}
-		}
-
-		menu.Add(fmt.Sprintf("%s %s (%s): %s", glyph, fs.Name, config.UpstreamForward, fs.Addr)).SetEnabled(false)
-	}
-
-	// Everything that is not a listener or upstream lives in Settings, so
-	// the top level stays a status view.
-	menu.AddSeparator()
-
-	settings := menu.AddSubmenu("⚙︎ Settings")
-
-	// Isolated Chrome instance pointed at the local proxy.
-	chrome := settings.Add("▶︎ Chrome Sandbox")
-	chrome.SetEnabled(snap.State == StateRunning)
-	chrome.OnClick(func(_ *application.Context) {
-		t.runBusy("launch chrome", func() error {
-			ctx, cancel := context.WithTimeout(context.Background(), launchTimeout)
-			defer cancel()
-
-			return LaunchChrome(ctx, snap.ListenAddr, snap.Chrome)
-		})
+	menu.Add("Open Dockprox…").OnClick(func(_ *application.Context) {
+		t.win.Show()
 	})
 
-	// Proxy lifecycle controls.
-	settings.AddSeparator()
+	// Connections: ssh and openconnect, click to connect or disconnect
+	// (see upstreamRow). Only while running; stopped, there is nothing to
+	// open.
+	if snap.State == StateRunning && len(snap.Upstreams) > 0 {
+		menu.AddSeparator()
 
-	if snap.State == StateRunning {
-		settings.Add("⏹︎ Stop").OnClick(func(_ *application.Context) {
-			t.runBusy("stop", t.ctrl.Stop)
-		})
-	} else {
-		settings.Add("▶︎ Start").OnClick(func(_ *application.Context) {
-			t.runBusy("start", t.ctrl.Start)
-		})
+		for _, us := range snap.Upstreams {
+			name := us.Name
+			glyph, label, connect := upstreamRow(us)
+
+			action, run := "disconnect", t.ctrl.DisconnectUpstream
+			if connect {
+				action, run = "connect", t.ctrl.ConnectUpstream
+			}
+
+			menu.Add(glyph + " " + label).OnClick(func(_ *application.Context) {
+				t.runBusy(action+" "+name, func() error { return run(name) })
+			})
+		}
 	}
 
-	settings.Add("↺ Restart").OnClick(func(_ *application.Context) {
+	menu.AddSeparator()
+
+	menu.Add("Check a host…").OnClick(func(_ *application.Context) {
+		t.win.Show()
+		t.app.Event.Emit(EventCheckHost, "")
+	})
+
+	// Isolated Chrome profile pointed at the proxy; needs it running.
+	menu.Add("Launch Chrome").OnClick(func(_ *application.Context) {
+		t.runBusy("launch Chrome", func() error {
+			return LaunchChromeFor(context.Background(), snap)
+		})
+	}).SetEnabled(snap.State == StateRunning)
+
+	menu.AddSeparator()
+
+	// Rebuilds everything from the file, without opening the window.
+	menu.Add("↺ Restart").OnClick(func(_ *application.Context) {
 		t.runBusy("restart", t.ctrl.Restart)
 	}).SetEnabled(snap.State == StateRunning)
 
-	// Toggles.
-	settings.AddSeparator()
-
-	autoconnect := t.ctrl.Autoconnect()
-
-	settings.Add(checkGlyph(autoconnect) + " Autoconnect").OnClick(func(_ *application.Context) {
-		t.runBusy("toggle autoconnect", func() error {
-			on := !autoconnect
-			if err := SaveSettings(SettingsPath(), Settings{Autoconnect: &on}); err != nil {
-				return err
-			}
-
-			t.ctrl.SetAutoconnect(on)
-
-			return nil
-		})
-	})
-
-	// Read the cached value rather than calling Autostart.IsEnabled() here:
-	// that is a synchronous SMAppService call, and rebuildMenu runs on the
-	// UI thread on every controller notify. refreshAutostart keeps the
-	// cache current off-thread.
-	autostartEnabled := t.autostart.Load()
-
-	settings.Add(checkGlyph(autostartEnabled) + " Start at Login").OnClick(func(_ *application.Context) {
-		t.runBusy("toggle autostart", func() error {
-			var err error
-			if autostartEnabled {
-				err = t.app.Autostart.Disable()
-			} else {
-				err = t.app.Autostart.Enable()
-			}
-
-			if err != nil {
-				return err
-			}
-
-			t.refreshAutostart()
-
-			return nil
-		})
-	})
-
-	// Logs and config path: click to reveal in Finder.
-	settings.AddSeparator()
-
-	// Reveal only forks `open` and never waits, so it cannot stall the UI
-	// thread the way the lifecycle actions can — no runBusy needed.
-	settings.Add("↗ Reveal logs in Finder").OnClick(func(_ *application.Context) {
-		if err := RevealInFinder(context.Background(), t.logPath); err != nil {
-			t.logger.Warn("reveal", "err", err)
-		}
-	})
-
-	settings.Add("↗ Reveal config in Finder").OnClick(func(_ *application.Context) {
-		if err := RevealInFinder(context.Background(), snap.ConfigPath); err != nil {
-			t.logger.Warn("reveal", "err", err)
-		}
-	})
-
-	// Only once tun mode's drop-in is installed; see openconnect.SudoersPath.
-	if _, err := os.Stat(openconnect.SudoersPath); err == nil {
-		settings.Add("↗ Reveal sudoers in Finder").OnClick(func(_ *application.Context) {
-			if err := RevealInFinder(context.Background(), openconnect.SudoersPath); err != nil {
-				t.logger.Warn("reveal", "err", err)
-			}
-		})
-	}
-
-	// Quit isolated at the bottom.
-	menu.AddSeparator()
-
-	menu.Add("⏏︎ Quit").OnClick(func(_ *application.Context) {
+	menu.Add("⏏︎ Quit Dockprox").OnClick(func(_ *application.Context) {
 		t.app.Quit()
 	})
 
 	t.systray.SetMenu(menu)
-}
-
-// checkGlyph renders a toggle's state as a menu glyph.
-func checkGlyph(on bool) string {
-	if on {
-		return "☑︎"
-	}
-
-	return "□"
 }

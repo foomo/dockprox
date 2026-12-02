@@ -4,11 +4,11 @@ import (
 	"context"
 	"io"
 	"net"
-	"sync"
 	"time"
 
+	"github.com/foomo/dockprox/internal/serve"
+
 	"github.com/charmbracelet/log"
-	"github.com/foomo/dockprox/pkg/match"
 	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 )
@@ -20,12 +20,10 @@ type Options struct {
 	// Target is the "host:port" every connection is forwarded to.
 	Target string
 	// Dialer, when set, carries every connection. Otherwise Target's host
-	// is routed through Matcher and Registry, falling back to direct.
+	// is routed through Router.
 	Dialer upstream.Dialer
-	// Matcher maps hosts to upstream names. Required without Dialer.
-	Matcher *match.Matcher
-	// Registry resolves upstream names to Dialers. Required without Dialer.
-	Registry *upstream.Registry
+	// Router picks the Dialer for Target's host. Required without Dialer.
+	Router upstream.Router
 	// Logger receives structured log lines. Required.
 	Logger *log.Logger
 }
@@ -35,7 +33,6 @@ type Options struct {
 type Server struct {
 	opts Options
 	host string
-	mu   sync.Mutex
 	ln   net.Listener
 }
 
@@ -51,8 +48,8 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 		return nil, errors.Wrap(err, "target")
 	}
 
-	if opts.Dialer == nil && (opts.Matcher == nil || opts.Registry == nil) {
-		return nil, errors.New("dialer or matcher and registry required")
+	if opts.Dialer == nil && opts.Router == nil {
+		return nil, errors.New("dialer or router required")
 	}
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", opts.Listen)
@@ -64,58 +61,14 @@ func NewServer(ctx context.Context, opts Options) (*Server, error) {
 }
 
 // Addr returns the listener's resolved address (host:port).
-func (s *Server) Addr() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Server) Addr() string { return s.ln.Addr().String() }
 
-	if s.ln == nil {
-		return ""
-	}
-
-	return s.ln.Addr().String()
-}
-
-// Close releases the listener. Idempotent.
-func (s *Server) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.ln == nil {
-		return nil
-	}
-
-	return s.ln.Close()
-}
+// Close releases the listener.
+func (s *Server) Close() error { return s.ln.Close() }
 
 // Serve accepts connections until ctx is cancelled or the listener closes.
-func (s *Server) Serve(ctx context.Context) error {
-	s.mu.Lock()
-	ln := s.ln
-	s.mu.Unlock()
-
-	if ln == nil {
-		return errors.New("listener closed")
-	}
-
-	go func() {
-		<-ctx.Done()
-
-		_ = s.Close()
-	}()
-
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil //nolint:nilerr // graceful shutdown on ctx cancel
-			}
-
-			return errors.Wrap(err, "accept")
-		}
-
-		go s.handle(ctx, c)
-	}
-}
+// The listener is closed before Serve returns.
+func (s *Server) Serve(ctx context.Context) error { return serve.Accept(ctx, s.ln, s.handle) }
 
 func (s *Server) handle(ctx context.Context, client net.Conn) {
 	start := time.Now()
@@ -149,13 +102,7 @@ func (s *Server) pick() upstream.Dialer {
 		return s.opts.Dialer
 	}
 
-	if r, ok := s.opts.Matcher.First(s.host); ok {
-		if d, ok := s.opts.Registry.Get(r.Upstream); ok {
-			return d
-		}
-	}
-
-	return s.opts.Registry.Direct()
+	return s.opts.Router.Route(s.host)
 }
 
 // pipe copies src to dst, then half-closes dst so the far side sees EOF

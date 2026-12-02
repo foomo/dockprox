@@ -9,6 +9,8 @@
 *.log
 bin/
 dist/
+# the menubar window's embedded frontend; its own .gitignore keeps only the placeholder
+!internal/menubar/frontend/dist/
 tmp/
 
 ## Git
@@ -59,7 +61,7 @@ docs/.vitepress/*
 ".osv-scanner.toml
 
 ## binary
-dockprox
+/dockprox
 
 ## OSV Scanner
 !.osv-scanner.toml

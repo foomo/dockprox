@@ -8,9 +8,12 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -128,16 +131,48 @@ rules:
 
 // freePort returns a currently-unused loopback TCP address suitable for a
 // fixed (non-:0) test listener.
+// handedOut records the ports freePort returned, so it never returns one
+// twice in a test binary.
+var (
+	handedOutMu sync.Mutex
+	handedOut   = map[int]bool{}
+)
+
+// freePort returns a free 127.0.0.1 address that the test may bind,
+// release and bind again. It picks from 20000-31999, below the ephemeral
+// ranges of Linux (32768+) and macOS (49152+): a port from "127.0.0.1:0"
+// can be taken as the local port of an outgoing connection between the
+// release and the rebind, failing the rebind with "address already in use".
 func freePort(t *testing.T) string {
 	t.Helper()
 
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
+	handedOutMu.Lock()
+	defer handedOutMu.Unlock()
 
-	addr := ln.Addr().String()
-	require.NoError(t, ln.Close())
+	for range 1000 {
+		port := 20000 + mrand.IntN(12000)
 
-	return addr
+		if handedOut[port] {
+			continue
+		}
+
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+
+		ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
+		if err != nil {
+			continue
+		}
+
+		require.NoError(t, ln.Close())
+
+		handedOut[port] = true
+
+		return addr
+	}
+
+	t.Fatal("no free port in 20000-31999")
+
+	return ""
 }
 
 func newTestLogger() *log.Logger {
@@ -171,6 +206,10 @@ func TestController_StartFromStoppedReachesRunning(t *testing.T) {
 	snap := ctrl.Snapshot()
 	assert.NotEmpty(t, snap.ListenAddr)
 	assert.Equal(t, cfg, snap.ConfigPath)
+	assert.False(t, snap.StartedAt.IsZero())
+
+	require.NoError(t, ctrl.Stop())
+	assert.True(t, ctrl.Snapshot().StartedAt.IsZero())
 }
 
 func TestController_DoubleStartIsNoop(t *testing.T) {
@@ -228,7 +267,8 @@ func TestController_InvalidConfigReachesError(t *testing.T) {
 	err := ctrl.Start()
 	require.Error(t, err)
 	assert.Equal(t, menubar.StateError, ctrl.Snapshot().State)
-	assert.Error(t, ctrl.Snapshot().LastError)
+	require.Error(t, ctrl.Snapshot().LastError)
+	assert.Equal(t, menubar.FailConfig, menubar.Classify(ctrl.Snapshot().LastError).Kind)
 }
 
 func TestController_SubscribeReceivesStateChanges(t *testing.T) {
@@ -282,7 +322,7 @@ func TestController_StartWithSSHTunnelWaitsForUpstream(t *testing.T) {
 
 	ups := ctrl.Snapshot().Upstreams
 	require.Len(t, ups, 1)
-	assert.Equal(t, menubar.UpstreamStatus{Name: "jump", Type: "ssh", ConnState: sshclient.ConnUnknown}, ups[0],
+	assert.Equal(t, menubar.UpstreamStatus{Name: "jump", Type: "ssh", Target: "bastion.invalid", ConnState: sshclient.ConnUnknown}, ups[0],
 		"no dial has happened yet")
 }
 
@@ -311,6 +351,8 @@ func TestController_StopTunnelDoesNotAffectProxyOrOtherTunnels(t *testing.T) {
 
 	assert.Equal(t, menubar.TunnelStopped, byName[firstAddr].State)
 	assert.Empty(t, byName[firstAddr].Addr)
+	assert.True(t, byName[firstAddr].Held)
+	assert.False(t, byName[secondAddr].Held)
 
 	assert.Equal(t, menubar.TunnelListening, byName[secondAddr].State)
 	assert.Equal(t, secondAddr, byName[secondAddr].Addr)
@@ -669,6 +711,30 @@ func TestController_ConnectDisconnectUpstream(t *testing.T) {
 	waitUpstreamConn(t, ctrl, "jump", sshclient.ConnConnected)
 
 	require.Error(t, ctrl.ConnectUpstream("does-not-exist"))
+}
+
+func TestController_UpstreamStatusCarriesConnectError(t *testing.T) {
+	dir := t.TempDir()
+	sshAddr, _ := startTestSSHServer(t)
+	cfg := writeReachableTunnelConfig(t, dir, sshAddr, "SHA256:"+strings.Repeat("A", 43), freePort(t))
+	ctrl := menubar.New(cfg, newTestLogger())
+
+	t.Cleanup(func() { _ = ctrl.Stop() })
+
+	require.NoError(t, ctrl.Start())
+	waitUntil(t, menubar.StateRunning, ctrl)
+
+	require.NoError(t, ctrl.ConnectUpstream("jump"))
+	waitUpstreamConn(t, ctrl, "jump", sshclient.ConnDisconnected)
+
+	us := ctrl.Snapshot().Upstreams
+	require.Len(t, us, 1)
+	require.Error(t, us[0].Err)
+	assert.Contains(t, us[0].Err.Error(), "host key")
+
+	require.NoError(t, ctrl.DisconnectUpstream("jump"))
+	waitUpstreamConn(t, ctrl, "jump", sshclient.ConnUnknown)
+	assert.NoError(t, ctrl.Snapshot().Upstreams[0].Err)
 }
 
 func TestController_DisconnectUpstreamStopsPinnedTunnel(t *testing.T) {
