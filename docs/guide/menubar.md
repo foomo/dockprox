@@ -35,7 +35,7 @@ go run -tags=safe ./cmd/dockprox-menubar
 
 The proxy auto-starts when the app launches. The menu bar icon shows the running or stopped state and blinks while a
 connection is being opened. On the very first launch, when the app has just written a default config, the window opens
-on Overview; on every other launch the app stays in the menu bar.
+on Map; on every other launch the app stays in the menu bar.
 
 ## Flags
 
@@ -75,7 +75,7 @@ The menu bar app always logs to the OS cache dir, `~/Library/Caches/org.foomo.do
 | **Status** | `Status: Running · 127.0.0.1:8888`, `Status: Stopped`, `Status: Starting…` or `Status: ⚠︎ Couldn't start`; `· ⚠︎ changes not applied` while the running config differs from the file. Greyed out; the window has the details. |
 | **Open Dockprox…** | Opens the window. |
 | *(connection rows)* | While running: one row per `ssh` and `openconnect` upstream, e.g. `◉ bastion (ssh)`; the glyph shows the state: `◉` connected, `⊙` connecting, `☎︎` waiting for an approval, `⚠︎` failed, `○` disconnected. Click a disconnected one (`○`, `⚠︎`) to connect it, or a connected or connecting one to disconnect it — see [Upstream connection](#upstream-connection). |
-| **Check a host…** | Opens the window on Overview with the Check a host field focused. |
+| **Check a host…** | Opens the window on Map with the Check a host field focused. |
 | **Launch Chrome** | Opens the [isolated Chrome](#isolated-chrome). Only while running. |
 | **↺ Restart** | Stops and starts the proxy, rebuilding every connection and listener from the config file. Only while running. |
 | **⏏︎ Quit Dockprox** | Stops the proxy and exits the app. |
@@ -113,11 +113,12 @@ when macOS blocks 1Password's data, **Open Full Disk Access**. Cancelling or dis
 
 ## Window
 
-The window has a sidebar with the status, six sections and, at the bottom, the version and a cog that opens Settings. Closing it keeps the app running in the menu bar.
+The window has a sidebar with the status, seven sections and, at the bottom, the version and a cog that opens Settings. **Start** / **Stop** sits at the top right on every section. Closing it keeps the app running in the menu bar.
 
 | Section | What it does |
 |---------|--------------|
-| **Overview** | The status with **Start** / **Stop**, and why a start failed with the fix (change the port, install the sudoers file). **Check a host** says which route a host takes as you type, and **Test connection** dials it through the same path the proxy uses, with a plain reason and next step when it fails (an untrusted host key can be reviewed and pinned from there). Below: the connections and where traffic goes, as a **List** or a **Map**. The map is a graph from your tools through Dockprox, each route (a stack of its hosts) and each hop (outermost `via` first; a connection several routes share is one node) to the internet and the local ports' targets. Edges take the state color of the hop they lead into, connected ones carry moving packets, and failed ones show a break. Drag or scroll to pan, pinch or ⌘-scroll to zoom (or − / + / **Fit**); click a node to trace its paths and open a card with its details and actions (connect, disconnect, Fix…, Edit…). |
+| **Map** | Where traffic goes as a graph filling the window: from your tools through Dockprox, each route (a stack of its hosts) and each hop (outermost `via` first; a connection several routes share is one node) to where the traffic ends. Direct traffic ends in the internet, a fixed target at its address, a local port at its target, and everything else in the network behind its last hop (the jumphost's, the VPN's or the proxy's). Edges take the state color of the hop they lead into, connected ones carry moving packets, and failed ones show a break. Drag or scroll to pan, pinch or ⌘-scroll to zoom (or − / + / **Fit**); click a node to trace its paths and open a card with its details and actions (connect, disconnect, Fix…, Edit…). **Check a host** floats over the map: it says which route a host takes as you type and traces that route, and **Test connection** dials it through the same path the proxy uses, with a plain reason and next step when it fails (an untrusted host key can be reviewed and pinned from there). |
+| **Overview** | The status, and why a start failed with the fix (change the port, install the sudoers file). Below: the connections and where traffic goes as a list. |
 | **Routes** | Add a route at the top; routes grouped by path, collapsed until opened. A host that an earlier rule always matches first is marked "Never applies". **Order** lists the rules in file order to move them; the first match wins. |
 | **Connections** | Each upstream with its live state, connect / disconnect, and the host-key review; open one to edit it. A failed one shows its cause; click it, or **Fix…**, for a sheet with the reason, the steps, the fix and the raw error (**Show error**, **Copy error**). **Add connection** adds a new one on top. |
 | **Local ports** | Each SOCKS5 or TCP listener with its state and start / stop; open one to edit it. A listener whose address is taken shows **Address in use** with **Try again**; the proxy and the other listeners run. |

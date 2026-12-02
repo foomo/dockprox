@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // CheckHost answers where a host goes as the user types, and tests on
-// request that it is reachable through the same path the proxy uses.
+// request that it is reachable through the same path the proxy uses. It
+// emits the route the host takes, so the map can trace it.
 import { Events } from "@wailsio/runtime";
 import { computed, inject, onMounted, onUnmounted, ref, watch } from "vue";
-import { AppService, CheckService, ConfigService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { AppService, CheckService, ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type {
   CheckProgress,
   RouteResult,
@@ -16,7 +17,7 @@ import type { Section } from "./status";
 import type { Draft } from "./useDraft";
 
 const props = defineProps<{ status: StatusView | null }>();
-const emit = defineEmits<{ navigate: [section: Section, anchor?: string]; tools: [] }>();
+const emit = defineEmits<{ navigate: [section: Section, anchor?: string]; tools: []; route: [route: RouteResult | null] }>();
 const d = inject<Draft>("draft");
 
 const input = ref("");
@@ -152,18 +153,12 @@ async function trust(): Promise<void> {
   });
 }
 
-async function start(): Promise<void> {
-  try {
-    await ControlService.Start();
-  } catch {
-    // The status row shows why.
-  }
-}
-
 async function openConfig(): Promise<void> {
   sheet.value = null;
   await ConfigService.OpenConfigFile();
 }
+
+watch(route, (r) => emit("route", r && !r.invalid && !r.configError ? r : null));
 
 // A config change or a start can move the host to another path.
 watch(
@@ -193,7 +188,6 @@ defineExpose({ focus: focusField });
 </script>
 
 <template>
-  <h2>Check a host</h2>
   <section class="group check">
     <div class="group-row">
       <input
@@ -201,7 +195,7 @@ defineExpose({ focus: focusField });
         v-model="input"
         class="host-field"
         type="text"
-        placeholder="Host, host:port or URL"
+        placeholder="Check a host, host:port or URL"
         aria-label="Host to check"
         autocomplete="off"
         spellcheck="false"
@@ -253,9 +247,6 @@ defineExpose({ focus: focusField });
         <div class="actions">
           <button v-if="testing" type="button" @click="cancel">Cancel</button>
           <button v-else type="button" class="primary" :disabled="!!view.test.disabled" @click="runTest()">{{ view.test.label }}</button>
-          <button v-if="!testing && (status?.state === 'stopped' || status?.state === 'error')" type="button" @click="start">
-            Start
-          </button>
         </div>
       </div>
 

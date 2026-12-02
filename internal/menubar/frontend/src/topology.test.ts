@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chain, graph, related } from "./topology";
+import { chain, graph, loopback, related, routeNode } from "./topology";
 
 const s = {
   state: "running",
@@ -37,6 +37,7 @@ describe("graph", () => {
     { upstream: "bastion", type: "ssh", patterns: ["a", "b", "c"] },
     { upstream: "vpn", type: "openconnect", patterns: ["v"] },
     { upstream: "lan", type: "direct", patterns: ["x"] },
+    { upstream: "staging", type: "forward", patterns: ["s"] },
   ];
   const g = graph(paths, s as never, { bastion: "vpn" });
   const col = (id: string) => g.nodes.find((n) => n.id === id)?.col;
@@ -50,9 +51,17 @@ describe("graph", () => {
     const e = (id: string) => g.edges.find((x) => x.id === id)?.state;
     expect(e("route:bastion>up:vpn")).toBe("up");
     expect(e("up:vpn>up:bastion")).toBe("failed");
-    expect(e("up:bastion>internet")).toBe("failed");
+    expect(e("up:bastion>net:bastion")).toBe("failed");
     expect(e("route:lan>internet")).toBe("direct");
     expect(e("route:*>internet")).toBe("direct");
+  });
+
+  test("only direct traffic ends in the internet", () => {
+    const into = (id: string) => g.edges.filter((x) => x.to === id).map((x) => x.from);
+    expect(into("internet").sort()).toEqual(["route:*", "route:lan"]);
+    expect(into("net:vpn")).toEqual(["up:vpn"]);
+    expect(into("target:10.0.0.1:443")).toEqual(["up:staging"]);
+    expect(g.nodes.find((n) => n.id === "net:bastion")).toMatchObject({ kind: "network", hosts: ["a", "b", "c"], sub: "3 hosts", col: 5 });
   });
 
   test("a local port ends at its target", () => {
@@ -64,7 +73,18 @@ describe("graph", () => {
     const r = related(g, "up:bastion");
     expect(r.has("route:bastion")).toBe(true);
     expect(r.has("dockprox")).toBe(true);
-    expect(r.has("internet")).toBe(true);
+    expect(r.has("net:bastion")).toBe(true);
+    expect(r.has("internet")).toBe(false);
     expect(r.has("route:lan")).toBe(false);
   });
+});
+
+test("routeNode", () => {
+  expect(routeNode({ rule: { upstream: "vpn" } })).toBe("route:vpn");
+  expect(routeNode({ rule: null })).toBe("route:*");
+});
+
+test("loopback", () => {
+  for (const a of ["localhost:5432", "127.0.0.1:80", "[::1]:22", "LOCALHOST:1"]) expect(loopback(a)).toBe(true);
+  for (const a of ["db:5432", "10.0.0.1:443", "[fe80::1]:22", "localhost.example.com:80"]) expect(loopback(a)).toBe(false);
 });

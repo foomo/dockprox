@@ -159,6 +159,12 @@ p { margin: 0; }
 .muted { color: var(--secondary); }
 main { flex: 1; overflow: auto; padding: 4px 24px 32px; }
 main > * { max-width: 640px; margin-left: auto; margin-right: auto; }
+/* The map fills the window. */
+main.full { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+main.full > * { max-width: none; }
+.toolbar .power { display: inline-flex; gap: 5px; align-items: center; justify-content: center; }
+.toolbar .power svg { width: 12px; height: 12px; }
+.toolbar .power .spinner { margin-right: 0; }
 .banners { padding: 0 24px; }
 .banner {
   max-width: 640px; margin: 0 auto 8px; padding: 8px 12px; border-radius: 8px;
@@ -375,19 +381,15 @@ button.link.conn-state.failed:hover:not(:disabled) { color: var(--label); text-d
 .panel details { margin-bottom: 4px; }
 .panel details .snippet { margin-top: 6px; max-height: 160px; overflow: auto; }
 
-/* Overview map: a pannable, zoomable graph from your tools through
-   Dockprox and each hop to the internet. */
-.view-switch { display: flex; justify-content: flex-end; margin: 18px auto 10px; }
-.view-switch .segmented button { display: inline-flex; gap: 5px; align-items: center; }
-.view-switch svg { width: 12px; height: 12px; }
+/* Map: a pannable, zoomable graph from your tools through Dockprox and
+   each hop to where the traffic ends. */
 .map {
-  position: relative; padding: 0; overflow: hidden;
+  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+  margin: 0; padding: 0; overflow: hidden; border: 0; border-top: 1px solid var(--separator); border-radius: 0;
   --up: var(--green); --connecting: var(--orange); --failed: var(--red); --idle: var(--gray);
   --direct: var(--blue); --stateless: var(--indigo); --halo: var(--pane);
 }
-/* The map keeps to the column like the rest; a taller window gives it
-   more height, and zoom and pan cover the width. */
-.map-stage { position: relative; height: clamp(420px, calc(100vh - 220px), 900px); cursor: grab; touch-action: none; }
+.map-stage { position: relative; flex: 1; min-height: 0; cursor: grab; touch-action: none; }
 .map-stage:active { cursor: grabbing; }
 .map-svg { display: block; }
 .map-dot { fill: var(--tertiary); opacity: 0.35; }
@@ -451,8 +453,14 @@ button.link.conn-state.failed:hover:not(:disabled) { color: var(--label); text-d
 .halo-globe { fill: var(--teal); opacity: 0.18; }
 .globe { filter: drop-shadow(0 4px 10px rgb(20 120 190 / 0.4)); }
 .meridians { fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 1.2; }
-.db { fill: var(--control); stroke: var(--teal); stroke-width: 1.8; }
-.db-line { fill: none; stroke: var(--teal); stroke-width: 1.4; }
+.cloud { fill: var(--control); stroke: var(--teal); stroke-width: 1.8; stroke-linejoin: round; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.15)); }
+.node.network.ssh .cloud { stroke: var(--orange); }
+.node.network.openconnect .cloud { stroke: var(--purple); }
+.node.network.http .cloud, .node.network.socks5 .cloud { stroke: var(--indigo); }
+.cloud-glyph { fill: none; stroke: var(--secondary); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.cloud-dot { fill: var(--secondary); }
+.host { fill: var(--control); stroke: var(--teal); stroke-width: 1.8; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.12)); }
+.host-line { fill: none; stroke: var(--teal); stroke-width: 2; stroke-linecap: round; }
 
 .map-zoom {
   position: absolute; left: 12px; bottom: 12px; display: flex; gap: 2px; align-items: center; padding: 3px;
@@ -461,6 +469,10 @@ button.link.conn-state.failed:hover:not(:disabled) { color: var(--label); text-d
 .map-zoom button { height: 22px; min-width: 24px; padding: 0 7px; background: none; box-shadow: none; font-size: 14px; }
 .map-zoom button.fit { font-size: 12px; }
 .map-zoom .pct { min-width: 40px; text-align: center; font-size: 11px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+/* Check a host floats over the top left of the map. */
+.map-overlay { position: absolute; top: 12px; left: 12px; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 70px); overflow: auto; cursor: default; border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.16); }
+.map-overlay:empty { display: none; }
+.map-overlay .group { margin: 0; }
 .map-legend .map-hint { flex-basis: 100%; justify-content: center; color: var(--tertiary); }
 
 .map-card {
@@ -482,6 +494,7 @@ button.link.conn-state.failed:hover:not(:disabled) { color: var(--label); text-d
 .swatch.port { background: var(--purple); border-radius: 50%; }
 .swatch.internet { background: radial-gradient(circle at 35% 30%, rgb(110 215 235), rgb(20 120 190)); border-radius: 50%; }
 .swatch.target { background: var(--teal); }
+.swatch.network { background: var(--control); box-shadow: inset 0 0 0 2px var(--teal); border-radius: 50%; }
 .map-card-line { display: flex; gap: 8px; font-size: 12px; padding: 3px 0; overflow-wrap: anywhere; }
 .map-card-line .muted { width: 56px; flex: none; }
 .state-ok { color: var(--green); }

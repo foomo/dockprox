@@ -3,9 +3,10 @@
 import type { Failure, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import { appDataMessage, secretMessage } from "./check";
 
-export type Section = "overview" | "routes" | "connections" | "ports" | "chrome" | "logs" | "settings";
+export type Section = "map" | "overview" | "routes" | "connections" | "ports" | "chrome" | "logs" | "settings";
 
 export const sections: { id: Section; label: string }[] = [
+  { id: "map", label: "Map" },
   { id: "overview", label: "Overview" },
   { id: "routes", label: "Routes" },
   { id: "connections", label: "Connections" },
@@ -46,10 +47,9 @@ export type Row = {
   detail: string;
   // raw is the error text under the plain one, so it can be searched.
   raw?: string;
-  // actions in order; the first is primary.
+  // actions in order; the first is primary. Start and Stop are the
+  // toolbar's, on every page.
   actions: Action[];
-  // disabled names the reason the actions are disabled.
-  disabled?: string;
   // drift is the second row: the file has changes that are not applied.
   drift?: string;
 };
@@ -66,17 +66,17 @@ export function statusRow(s: Status | null, time: (iso: string) => string = form
       return {
         title: "Dockprox is running",
         detail: parts.filter(Boolean).join(" · "),
-        actions: ["stop"],
+        actions: [],
         drift: s.configError || undefined,
       };
     }
     case "starting":
-      return { title: "Starting Dockprox…", detail: "", actions: ["stop"], disabled: "Starting" };
+      return { title: "Starting Dockprox…", detail: "", actions: [] };
     case "stopped":
       return {
         title: "Dockprox is stopped",
         detail: s.listenAddr ? `Traffic sent to ${s.listenAddr} fails until you start it.` : "Traffic sent to Dockprox fails until you start it.",
-        actions: ["start"],
+        actions: [],
       };
     case "error":
       return startError(s.lastFailure ?? { kind: "other", detail: s.lastError ?? "" }, s.listenAddr ?? "");
@@ -88,7 +88,7 @@ export function statusRow(s: Status | null, time: (iso: string) => string = form
 // startError explains why Start failed and offers the fix first.
 function startError(f: Failure, listen: string): Row {
   const raw = f.detail;
-  const row: Row = { title: "Dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["start", "showLog"] };
+  const row: Row = { title: "Dockprox couldn't start", detail: "", raw: raw || undefined, actions: ["showLog"] };
 
   switch (f.kind) {
     case "vpnToolMissing":
@@ -101,12 +101,12 @@ function startError(f: Failure, listen: string): Row {
     case "addrInUse": {
       const addr = f.addr || listen;
       row.detail = addr ? `${addr} is already in use by another app.` : "The listen address is already in use by another app.";
-      row.actions = ["changePort", "start", "showLog"];
+      row.actions = ["changePort", "showLog"];
       break;
     }
     case "appDataBlocked":
       row.detail = appDataMessage(f);
-      row.actions = ["openPrivacy", "start", "showLog"];
+      row.actions = ["openPrivacy", "showLog"];
       break;
     case "secret":
       row.detail = secretMessage(f.ref);
