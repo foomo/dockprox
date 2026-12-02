@@ -1,26 +1,29 @@
 <script setup lang="ts">
 // App is the window shell: a sidebar with the status card and the
-// sections, and the section's page. Every page but Overview edits the one
-// config draft, saved from the bar on top.
+// sections, and the section's page. Every page but Map and Overview edits
+// the one config draft, saved from the bar on top; Start and Stop are on
+// the bar on every page.
 import { Events } from "@wailsio/runtime";
 import { nextTick, onMounted, onUnmounted, provide, ref } from "vue";
-import { AppService, ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
+import { AppService, ConfigService, ControlService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import ChromePage from "./ChromePage.vue";
 import ConnectionsPage from "./ConnectionsPage.vue";
 import LocalPortsPage from "./LocalPortsPage.vue";
+import Icon from "./Icon.vue";
 import LogPage from "./LogPage.vue";
+import MapPage from "./MapPage.vue";
 import OverviewPage from "./OverviewPage.vue";
 import SettingsPage from "./SettingsPage.vue";
 import Sidebar from "./Sidebar.vue";
 import RoutesPage from "./RoutesPage.vue";
 import type { Schema } from "./schema";
 import { stabilizer } from "./stable";
-import { type Section, sections } from "./status";
+import { type Section, actionLabel, sections } from "./status";
 import { useDraft } from "./useDraft";
 import { useWake } from "./useWake";
 
-const section = ref<Section>("overview");
+const section = ref<Section>("map");
 const root = ref<Schema | null>(null);
 const schemaError = ref("");
 const status = ref<StatusView | null>(null);
@@ -44,6 +47,22 @@ async function navigate(s: Section, anchor?: string): Promise<void> {
   if (el instanceof HTMLInputElement) el.focus();
 }
 
+// power is the Start or Stop in flight.
+const power = ref<"start" | "stop" | null>(null);
+
+async function toggle(): Promise<void> {
+  const a = status.value?.state === "running" ? "stop" : "start";
+  power.value = a;
+  try {
+    await (a === "start" ? ControlService.Start() : ControlService.Stop());
+  } catch (e) {
+    // A failed Start shows in the status card and on Overview.
+    if (a === "stop") d.banner.value = String(e);
+  } finally {
+    power.value = null;
+  }
+}
+
 let off: (() => void) | undefined;
 
 onMounted(async () => {
@@ -52,7 +71,7 @@ onMounted(async () => {
   });
   // The menu bar's "Check a host…" opens the window on the field.
   const offCheck = Events.On("window:check", async () => {
-    await navigate("overview");
+    await navigate("map");
     await nextTick();
     document.querySelector<HTMLInputElement>("input.host-field[aria-label='Host to check']")?.focus();
   });
@@ -97,11 +116,23 @@ onUnmounted(() => off?.());
       <header class="toolbar" :class="{ scrolled }">
         <span class="title">{{ sections.find((s) => s.id === section)?.label }}</span>
         <span class="spacer" />
-        <template v-if="section !== 'overview' || d.dirty.value">
+        <template v-if="(section !== 'map' && section !== 'overview') || d.dirty.value">
           <span v-if="d.dirty.value" class="muted">Unsaved changes</span>
           <button type="button" :disabled="!d.dirty.value" @click="d.load">Revert</button>
           <button type="button" class="primary" :disabled="!d.dirty.value || d.waiting.value" @click="d.preview">Save…</button>
         </template>
+        <button
+          v-if="status"
+          type="button"
+          class="power wide"
+          :class="{ primary: status.state === 'stopped' || status.state === 'error' }"
+          :disabled="!!power || status.state === 'starting'"
+          @click="toggle"
+        >
+          <span v-if="power || status.state === 'starting'" class="spinner" aria-hidden="true" />
+          <Icon v-else name="power" />
+          {{ power === "stop" ? "Stopping…" : power || status.state === "starting" ? "Starting…" : actionLabel(status, status.state === "running" ? "stop" : "start") }}
+        </button>
       </header>
 
       <div class="banners">
@@ -124,8 +155,9 @@ onUnmounted(() => off?.());
         <p v-for="e in d.errors.value.filter((x) => x.path === '')" :key="e.message" class="banner error">{{ e.message }}</p>
       </div>
 
-      <main @scroll="scrolled = ($event.target as HTMLElement).scrollTop > 0">
-        <OverviewPage v-if="section === 'overview'" :status="status" @navigate="navigate" />
+      <main :class="{ full: section === 'map' }" @scroll="scrolled = ($event.target as HTMLElement).scrollTop > 0">
+        <MapPage v-if="section === 'map'" :status="status" @navigate="navigate" />
+        <OverviewPage v-else-if="section === 'overview'" :status="status" @navigate="navigate" />
         <template v-else-if="root">
           <RoutesPage v-if="section === 'routes'" :root="root" :cfg="d.cfg.value" :errors="d.errors.value" @navigate="navigate" />
           <template v-else-if="section === 'connections' || section === 'ports'">

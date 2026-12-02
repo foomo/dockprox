@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // TrafficMap draws where traffic goes as a graph: your tools reach
 // Dockprox, which sends each route through its hops (outermost via first)
-// to the internet; a connection several routes share is one node. Edges
-// take the state of the hop they lead into, and connected ones carry
-// moving packets. Scroll or drag pans, pinch or ⌘-scroll zooms; clicking a
-// node traces its paths and opens its card with the actions.
+// to where it ends: the internet, a fixed target, or the network behind
+// the last hop. A connection several routes share is one node. Edges take
+// the state of the hop they lead into, and connected ones carry moving
+// packets. Scroll or drag pans, pinch or ⌘-scroll zooms; clicking a node
+// traces its paths and opens its card with the actions. highlight traces
+// a node's paths while nothing is hovered or selected; the default slot
+// floats over the top left.
 import { computed, inject, onMounted, onUnmounted, ref, watch } from "vue";
 import type { PathView, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import FailureSheet from "./FailureSheet.vue";
@@ -16,7 +19,7 @@ import { type EdgeState, type GraphEdge, type GraphNode, type Vias, graph, relat
 import { useConnActions } from "./useConnActions";
 import type { Draft } from "./useDraft";
 
-const props = defineProps<{ status: StatusView; paths: PathView[] }>();
+const props = defineProps<{ status: StatusView; paths: PathView[]; highlight?: string | null }>();
 const emit = defineEmits<{ navigate: [section: Section] }>();
 
 const d = inject<Draft>("draft");
@@ -27,7 +30,7 @@ const g = computed(() => graph(props.paths, props.status, vias.value));
 const byId = computed(() => new Map(g.value.nodes.map((n) => [n.id, n])));
 
 // Node sizes: the radius an edge stops at.
-const radius: Record<string, number> = { tools: 30, dockprox: 32, route: 22, upstream: 24, port: 18, internet: 34, target: 20 };
+const radius: Record<string, number> = { tools: 30, dockprox: 32, route: 22, upstream: 24, port: 18, internet: 34, network: 26, target: 24 };
 
 function edgePath(e: GraphEdge): { d: string; mx: number; my: number } {
   const a = byId.value.get(e.from);
@@ -47,7 +50,7 @@ const edges = computed(() => g.value.edges.map((e) => ({ ...e, ...edgePath(e) })
 // Selection and hover trace a node's paths; the rest dims.
 const selected = ref<string | null>(null);
 const hovered = ref<string | null>(null);
-const focus = computed(() => hovered.value ?? selected.value);
+const focus = computed(() => hovered.value ?? selected.value ?? (props.highlight && byId.value.has(props.highlight) ? props.highlight : null));
 const lit = computed(() => (focus.value ? related(g.value, focus.value) : null));
 const dim = (id: string) => !!lit.value && !lit.value.has(id);
 const sel = computed(() => (selected.value ? byId.value.get(selected.value) : undefined));
@@ -67,13 +70,15 @@ function bounds() {
 }
 
 const minFit = 0.72;
+// maxFit lets a small graph grow with a large window.
+const maxFit = 1.6;
 
 function fit(): void {
   const { w, h } = view.value;
   const b = bounds();
   // Never below minFit: past that, labels are too small to read, and
   // the rest of the map is a drag away.
-  const k = Math.max(minFit, Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0), 1));
+  const k = Math.max(minFit, Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0), maxFit));
   // Too wide to fit: start at your tools and Dockprox; too tall: center on
   // Dockprox's row.
   const tx = (b.x1 - b.x0) * k > w ? 12 - b.x0 * k : w / 2 - ((b.x0 + b.x1) / 2) * k;
@@ -99,6 +104,8 @@ function local(e: { clientX: number; clientY: number }): [number, number] {
 }
 
 function onWheel(e: WheelEvent): void {
+  // Panels scroll as usual.
+  if ((e.target as Element).closest(".map-card, .map-overlay")) return;
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) {
     const [x, y] = local(e);
@@ -199,10 +206,30 @@ const card = computed(() => {
   if (n.kind === "dockprox") {
     return { n, kindLabel: `${s.state === "running" ? "Running" : s.state} · ${s.listenAddr ?? ""}`, note: "Point your tools' HTTP and HTTPS proxy here.", edit: "settings" as Section };
   }
-  if (n.kind === "internet") return { n, kindLabel: "Where every route ends", note: "Hosts no route names go here directly." };
-  if (n.kind === "target") return { n, kindLabel: "Local port target", note: "A local port forwards TCP connections here." };
+  if (n.kind === "internet") return { n, kindLabel: "Where direct traffic ends", note: "Hosts no route names, and direct routes, go here." };
+  if (n.kind === "network") {
+    return { n, kindLabel: `Behind ${n.hop}`, note: networkNotes[n.type ?? ""] ?? `These hosts are reached through ${n.hop}.`, hosts: n.hosts ?? [], edit: "routes" as Section };
+  }
+  if (n.kind === "target") {
+    // A loopback target is the machine that dials it: the last hop, or
+    // this Mac.
+    const hop = g.value.edges.find((e) => e.to === n.id && e.from.startsWith("up:"))?.from.slice("up:".length);
+    return {
+      n,
+      kindLabel: n.local ? (hop ? `${hop} itself` : "This Mac") : "Host",
+      note: hop ? `${hop} connects to this address.` : "Dockprox connects to this address.",
+    };
+  }
   return { n, kindLabel: "Browsers, Docker, CLIs", note: "Anything that uses Dockprox as its proxy." };
 });
+
+// networkNotes say where a hop's traffic ends, by its type.
+const networkNotes: Record<string, string> = {
+  ssh: "The jumphost connects to these hosts from its own network.",
+  openconnect: "These hosts are reached inside the VPN.",
+  http: "The proxy connects to these hosts; where they are is up to it.",
+  socks5: "The proxy connects to these hosts; where they are is up to it.",
+};
 
 function runRow(row: ConnRow, port?: boolean): void {
   const a = port ? portActs : { act, details };
@@ -353,11 +380,29 @@ const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
               </g>
             </template>
 
-            <!-- A local port's target: a database. -->
+            <!-- The network behind a hop: a cloud in the hop's color. -->
+            <template v-else-if="n.kind === 'network'">
+              <path d="M-22,14 H22 A10,10 0 0 0 23,-5 A13,13 0 0 0 -1,-14 A11,11 0 0 0 -19,-3 A8.5,8.5 0 0 0 -22,14 Z" class="cloud" />
+              <path d="M-8,6 L0,-2 L8,6" class="cloud-glyph" />
+              <circle cx="-8" cy="6" r="2.4" class="cloud-dot" />
+              <circle cy="-2" r="2.4" class="cloud-dot" />
+              <circle cx="8" cy="6" r="2.4" class="cloud-dot" />
+            </template>
+
+            <!-- A target on loopback: a laptop, the machine that dials it. -->
+            <template v-else-if="n.local">
+              <circle r="24" class="plate" />
+              <g class="glyph laptop" transform="scale(0.8)">
+                <rect x="-14" y="-11" width="28" height="18" rx="2.5" />
+                <path d="M-19,11 H19" />
+              </g>
+            </template>
+
+            <!-- Any other target: a host. -->
             <template v-else>
-              <ellipse cy="-10" rx="15" ry="5" class="db" />
-              <path d="M-15,-10 V10 A15,5 0 0 0 15,10 V-10" class="db" />
-              <path d="M-15,0 A15,5 0 0 0 15,0" class="db-line" />
+              <rect x="-15" y="-17" width="30" height="15" rx="3.5" class="host" />
+              <rect x="-15" y="2" width="30" height="15" rx="3.5" class="host" />
+              <path d="M-9,-9.5 h.01 M-9,9.5 h.01 M-2,-9.5 H9 M-2,9.5 H9" class="host-line" />
             </template>
 
             </g>
@@ -366,6 +411,10 @@ const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
           </g>
         </g>
       </svg>
+
+      <div v-if="$slots.default" class="map-overlay" @pointerdown.stop @dblclick.stop>
+        <slot />
+      </div>
 
       <div class="map-zoom" @pointerdown.stop @dblclick.stop>
         <button type="button" aria-label="Zoom out" @click="zoomBy(1 / 1.25)">−</button>

@@ -10,6 +10,7 @@ const emit = defineEmits<{ select: [section: Section] }>();
 
 const c = computed(() => card(props.status));
 const tints: Record<Section, string> = {
+  map: "var(--teal)",
   overview: "var(--blue)",
   routes: "var(--green)",
   connections: "var(--orange)",
