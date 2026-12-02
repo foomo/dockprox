@@ -114,9 +114,9 @@ func (l *LogService) write(b []byte) {
 	}
 }
 
-// start runs run until shutdown.
-func (l *LogService) start() {
-	ctx, cancel := context.WithCancel(context.Background())
+// start runs run until shutdown or ctx ends.
+func (l *LogService) start(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
 	l.stop = cancel
 
 	go l.run(ctx)

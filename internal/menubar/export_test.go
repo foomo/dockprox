@@ -1,6 +1,9 @@
 package menubar
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // CloseProxyListenerForTest closes the running proxy's listener while the
 // run's context is live, so its Serve returns an accept error: an
@@ -37,7 +40,7 @@ func FlushLogsForTest(l *LogService) { l.flush() }
 
 // StartLogsForTest starts the batch ticker; the returned function stops it.
 func StartLogsForTest(l *LogService) func() {
-	l.start()
+	l.start(context.Background())
 
 	return l.shutdown
 }

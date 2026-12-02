@@ -31,8 +31,8 @@ func Services(cfg *ConfigService, log *LogService, ctl *ControlService, check *C
 }
 
 // ServiceStartup starts sending new log lines to the window.
-func (l *LogService) ServiceStartup(context.Context, application.ServiceOptions) error {
-	l.start()
+func (l *LogService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	l.start(ctx)
 
 	return nil
 }
