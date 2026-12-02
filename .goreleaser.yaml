@@ -38,6 +38,7 @@ signs:
 
 release:
   prerelease: auto
+  replace_existing_artifacts: true
 
 changelog:
   use: github-native
