@@ -31,6 +31,9 @@ type Target struct {
 	// Dial, when set, replaces the direct TCP dial to Addr, e.g. to reach
 	// the bastion through a VPN.
 	Dial func(ctx context.Context, hostPort string) (net.Conn, error)
+	// Wrap, when set, wraps each new connection to the bastion, e.g. to
+	// count its bytes. It runs once per connection, before the handshake.
+	Wrap func(net.Conn) net.Conn
 }
 
 // New builds a Target from an ssh upstream, applying defaults. It does no

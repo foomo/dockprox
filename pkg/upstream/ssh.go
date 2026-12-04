@@ -3,10 +3,12 @@ package upstream
 import (
 	"context"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/config"
+	"github.com/foomo/dockprox/pkg/meter"
 	"github.com/foomo/dockprox/pkg/sshclient"
 )
 
@@ -14,9 +16,10 @@ import (
 // the programmatic equivalent of `ssh -D`. The SSH connection itself is
 // established lazily on first Dial.
 type SSHDialer struct {
-	name string
-	cli  *sshclient.Client
-	via  Dialer
+	name  string
+	cli   *sshclient.Client
+	via   Dialer
+	meter atomic.Pointer[meter.Counter]
 }
 
 // NewSSH returns an SSHDialer for the given ssh upstream. The target is
@@ -37,8 +40,18 @@ func NewSSH(name string, u config.Upstream, via Dialer) (*SSHDialer, error) {
 		t.Dial = via.Dial
 	}
 
-	return &SSHDialer{name: name, cli: sshclient.NewClient(t), via: via}, nil
+	d := &SSHDialer{name: name, via: via}
+	t.Wrap = d.wrapTransport
+	d.cli = sshclient.NewClient(t)
+
+	return d, nil
 }
+
+// SetMeter counts the bytes on the SSH connection to the bastion with c:
+// every channel shares it, so it is all the traffic through the bastion,
+// SSH overhead included. Each new connection restarts the count. Nil stops
+// counting new connections.
+func (d *SSHDialer) SetMeter(c *meter.Counter) { d.meter.Store(c) }
 
 // Name implements Dialer.
 func (d *SSHDialer) Name() string { return d.name }
@@ -137,4 +150,16 @@ func (d *SSHDialer) connectVia(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// wrapTransport counts a new connection to the bastion, a new session.
+func (d *SSHDialer) wrapTransport(conn net.Conn) net.Conn {
+	c := d.meter.Load()
+	if c == nil {
+		return conn
+	}
+
+	c.Reset()
+
+	return c.Conn(conn)
 }

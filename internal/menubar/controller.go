@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/foomo/dockprox/pkg/config"
 	"github.com/foomo/dockprox/pkg/listener"
+	"github.com/foomo/dockprox/pkg/meter"
 	"github.com/foomo/dockprox/pkg/openconnect"
 	"github.com/foomo/dockprox/pkg/proxy"
 	"github.com/foomo/dockprox/pkg/sshclient"
@@ -247,6 +248,9 @@ type ProxyController struct {
 	build   supervisor.BuildFunc
 	pool    *supervisor.Pool
 	routes  *supervisor.Routes
+	// traffic counts the bytes of every hop, rule and local port for the
+	// map, for the life of the process; see Traffic.
+	traffic *meter.Set
 
 	applyMu sync.Mutex
 	opMu    sync.Mutex
@@ -295,13 +299,15 @@ func New(cfgPath string, logger *log.Logger, opts ...Option) *ProxyController {
 		cfgPath: cfgPath,
 		state:   StateStopped,
 		routes:  &supervisor.Routes{},
+		traffic: meter.NewSet(),
 	}
 
 	for _, o := range opts {
 		o(c)
 	}
 
-	c.pool = supervisor.NewPool(c.build)
+	c.routes.SetMeter(c.traffic)
+	c.pool = supervisor.NewPool(c.meteredBuild(c.build))
 
 	return c
 }
@@ -648,7 +654,9 @@ func (c *ProxyController) bindTunnel(h *tunnelHandle, baseCtx context.Context) e
 
 	tctx, tcancel := context.WithCancel(baseCtx)
 
-	srv, err := listener.New(tctx, h.listener, h.dialer, c.routes, c.logger)
+	port := c.traffic.Get(PortKey(h.name))
+
+	srv, err := listener.New(tctx, h.listener, upstream.Metered(h.dialer, port), upstream.MeterRouter(c.routes, port), c.logger)
 	if err != nil {
 		tcancel()
 

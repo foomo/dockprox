@@ -47,3 +47,13 @@ func StartLogsForTest(l *LogService) func() {
 
 // SetHopTimeoutForTest shortens a CheckService's hop timeout.
 func SetHopTimeoutForTest(s *CheckService, d time.Duration) { s.hopTimeout = d }
+
+// SetTrafficIntervalForTest makes t send samples every d, before Watch.
+func SetTrafficIntervalForTest(t *TrafficService, d time.Duration) {
+	t.interval = d
+}
+
+// MeterKeysForTest returns the keys of c's traffic counters.
+func MeterKeysForTest(c *ProxyController) []string {
+	return c.traffic.Keys()
+}

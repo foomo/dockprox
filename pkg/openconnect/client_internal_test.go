@@ -407,7 +407,7 @@ func TestClient_Tun_CommandLineAndReady(t *testing.T) {
 		t.Fatalf("sudo ran %q, want prefix %q", cmdline, want)
 	}
 
-	if want := "'" + c.vpncScript + "'; rc=$?; case \"$reason\" in connect) printf '%s\\n' \"$VPNGATEWAY\" > '" + c.gatewayFile + "'; printf '%s\\n' \"$dns\" > '" + filepath.Join(c.proc.dir, "dns") + "';; disconnect) rm -f '" + c.gatewayFile + "';; esac; exit $rc --user  https://vpn.example.com\n"; !strings.Contains(cmdline, want) {
+	if want := "'" + c.vpncScript + "'; rc=$?; case \"$reason\" in connect) printf '%s\\n' \"$VPNGATEWAY\" > '" + c.gatewayFile + "'; printf '%s\\n' \"$TUNDEV\" > '" + filepath.Join(c.proc.dir, "tundev") + "'; printf '%s\\n' \"$dns\" > '" + filepath.Join(c.proc.dir, "dns") + "';; disconnect) rm -f '" + c.gatewayFile + "';; esac; exit $rc --user  https://vpn.example.com\n"; !strings.Contains(cmdline, want) {
 		t.Fatalf("sudo ran %q, want %q", cmdline, want)
 	}
 

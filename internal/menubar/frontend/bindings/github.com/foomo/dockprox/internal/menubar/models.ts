@@ -884,6 +884,125 @@ export class TestResult {
 }
 
 /**
+ * TrafficCount is the traffic through one hop, rule or local port.
+ */
+export class TrafficCount {
+    /**
+     * In is the bytes received through it, Out the bytes sent.
+     */
+    "in": number;
+    "out": number;
+
+    /**
+     * Open is the connections open now; Conns all since Since.
+     */
+    "open": number;
+    "conns": number;
+
+    /**
+     * Since is when counting started, in unix milliseconds: when a hop
+     * connected, else when Dockprox started.
+     */
+    "since": number;
+
+    /**
+     * Iface is the tun interface of a VPN whose counters are In and Out;
+     * they then include other apps, and Own is Dockprox's share.
+     */
+    "iface"?: string;
+    "own"?: TrafficCount | null;
+
+    /** Creates a new TrafficCount instance. */
+    constructor($$source: Partial<TrafficCount> = {}) {
+        if (!("in" in $$source)) {
+            this["in"] = 0;
+        }
+        if (!("out" in $$source)) {
+            this["out"] = 0;
+        }
+        if (!("open" in $$source)) {
+            this["open"] = 0;
+        }
+        if (!("conns" in $$source)) {
+            this["conns"] = 0;
+        }
+        if (!("since" in $$source)) {
+            this["since"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrafficCount instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrafficCount {
+        const $$createField6_0 = $$createType27;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("own" in $$parsedSource) {
+            $$parsedSource["own"] = $$createField6_0($$parsedSource["own"]);
+        }
+        return new TrafficCount($$parsedSource as Partial<TrafficCount>);
+    }
+}
+
+/**
+ * TrafficView is one sample of every counter the map shows.
+ */
+export class TrafficView {
+    /**
+     * At is when it was taken, in unix milliseconds.
+     */
+    "at": number;
+
+    /**
+     * Hops are by upstream name, Rules by pattern ("*" for hosts no rule
+     * matches), Ports by listen address.
+     */
+    "hops": { [_ in string]?: TrafficCount };
+    "rules": { [_ in string]?: TrafficCount };
+    "ports": { [_ in string]?: TrafficCount };
+
+    /** Creates a new TrafficView instance. */
+    constructor($$source: Partial<TrafficView> = {}) {
+        if (!("at" in $$source)) {
+            this["at"] = 0;
+        }
+        if (!("hops" in $$source)) {
+            this["hops"] = {};
+        }
+        if (!("rules" in $$source)) {
+            this["rules"] = {};
+        }
+        if (!("ports" in $$source)) {
+            this["ports"] = {};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrafficView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrafficView {
+        const $$createField1_0 = $$createType28;
+        const $$createField2_0 = $$createType28;
+        const $$createField3_0 = $$createType28;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("hops" in $$parsedSource) {
+            $$parsedSource["hops"] = $$createField1_0($$parsedSource["hops"]);
+        }
+        if ("rules" in $$parsedSource) {
+            $$parsedSource["rules"] = $$createField2_0($$parsedSource["rules"]);
+        }
+        if ("ports" in $$parsedSource) {
+            $$parsedSource["ports"] = $$createField3_0($$parsedSource["ports"]);
+        }
+        return new TrafficView($$parsedSource as Partial<TrafficView>);
+    }
+}
+
+/**
  * TunnelView is a listener in a StatusView.
  */
 export class TunnelView {
@@ -1010,3 +1129,6 @@ const $$createType22 = ProxyView.createFrom;
 const $$createType23 = $Create.Array($$createType22);
 const $$createType24 = TunnelView.createFrom;
 const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = TrafficCount.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = $Create.Map($Create.Any, $$createType26);

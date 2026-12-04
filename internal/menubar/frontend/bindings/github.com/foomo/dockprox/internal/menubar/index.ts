@@ -6,12 +6,14 @@ import * as CheckService from "./checkservice.js";
 import * as ConfigService from "./configservice.js";
 import * as ControlService from "./controlservice.js";
 import * as LogService from "./logservice.js";
+import * as TrafficService from "./trafficservice.js";
 export {
     AppService,
     CheckService,
     ConfigService,
     ControlService,
-    LogService
+    LogService,
+    TrafficService
 };
 
 export {
@@ -33,6 +35,8 @@ export {
     StatusView,
     Target,
     TestResult,
+    TrafficCount,
+    TrafficView,
     TunnelView,
     UpstreamView
 } from "./models.js";

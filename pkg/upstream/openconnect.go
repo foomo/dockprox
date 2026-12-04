@@ -3,8 +3,11 @@ package upstream
 import (
 	"context"
 	"net"
+	"sync/atomic"
+	"time"
 
 	"github.com/foomo/dockprox/pkg/config"
+	"github.com/foomo/dockprox/pkg/meter"
 	"github.com/foomo/dockprox/pkg/openconnect"
 	"github.com/foomo/dockprox/pkg/sshclient"
 )
@@ -16,8 +19,11 @@ import (
 // with the VPN's nameservers: the kernel routes them, the system resolver
 // stays untouched.
 type OpenConnectDialer struct {
-	name string
-	cli  *openconnect.Client
+	name  string
+	cli   *openconnect.Client
+	meter atomic.Pointer[meter.Counter]
+	// session is the VPN session the meter counts; a new one resets it.
+	session atomic.Uint64
 }
 
 // NewOpenConnect returns an OpenConnectDialer for the given openconnect
@@ -41,14 +47,35 @@ func (d *OpenConnectDialer) Dial(ctx context.Context, hostPort string) (net.Conn
 		return nil, err
 	}
 
+	var conn net.Conn
+
 	// Tun mode: the kernel routes the dial, the VPN's nameservers resolve
 	// it (see openconnect.Client.Resolver).
 	if addr == "" {
-		return (&net.Dialer{Resolver: d.cli.Resolver()}).DialContext(ctx, "tcp", hostPort)
+		conn, err = (&net.Dialer{Resolver: d.cli.Resolver()}).DialContext(ctx, "tcp", hostPort)
+	} else {
+		conn, err = NewSocks5(d.name, config.Upstream{Addr: addr, DNS: "remote"}).Dial(ctx, hostPort)
 	}
 
-	return NewSocks5(d.name, config.Upstream{Addr: addr, DNS: "remote"}).Dial(ctx, hostPort)
+	if err != nil {
+		return nil, err
+	}
+
+	return d.count(conn), nil
 }
+
+// SetMeter counts the bytes of the conns dialed through the VPN with c,
+// per session: a new tunnel restarts the count. In tun mode other apps can
+// use the VPN too; Interface names the tun whose counters have them all.
+// Nil stops counting new conns.
+func (d *OpenConnectDialer) SetMeter(c *meter.Counter) { d.meter.Store(c) }
+
+// Interface returns the VPN's kernel tun interface in tun mode while it is
+// up, else "".
+func (d *OpenConnectDialer) Interface() string { return d.cli.Interface() }
+
+// UpSince returns when the current tunnel came up, or the zero time.
+func (d *OpenConnectDialer) UpSince() time.Time { return d.cli.UpSince() }
 
 // Connect brings the VPN up without dialing a target. Idempotent.
 func (d *OpenConnectDialer) Connect(ctx context.Context) error {
@@ -82,3 +109,17 @@ func (d *OpenConnectDialer) OnStateChange(fn func()) { d.cli.OnStateChange(fn) }
 // OnDrop registers fn to run when the VPN exits on its own. See
 // openconnect.Client.OnDrop.
 func (d *OpenConnectDialer) OnDrop(fn func()) { d.cli.OnDrop(fn) }
+
+// count wraps conn with the meter, resetting it first for a new session.
+func (d *OpenConnectDialer) count(conn net.Conn) net.Conn {
+	c := d.meter.Load()
+	if c == nil {
+		return conn
+	}
+
+	if s := d.cli.Session(); d.session.Swap(s) != s {
+		c.Reset()
+	}
+
+	return c.Conn(conn)
+}

@@ -513,6 +513,10 @@ func (c *Client) dial(ctx context.Context) (*ssh.Client, *readConn, error) {
 		return nil, nil, errors.Wrapf(err, "dial ssh %s", addr)
 	}
 
+	if c.target.Wrap != nil {
+		conn = c.target.Wrap(conn)
+	}
+
 	att.add(conn)
 
 	rc := &readConn{Conn: conn}

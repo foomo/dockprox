@@ -13,6 +13,7 @@ import (
 	"github.com/foomo/dockprox/pkg/proxy"
 	"github.com/foomo/dockprox/pkg/sshclient"
 	"github.com/foomo/dockprox/pkg/supervisor"
+	"github.com/foomo/dockprox/pkg/upstream"
 	"github.com/pkg/errors"
 )
 
@@ -226,7 +227,7 @@ func (c *ProxyController) prepareBinds(plan supervisor.Plan, new *config.Config,
 			continue
 		}
 
-		srv, err := listener.New(ctx, l, nil, c.routes, c.logger)
+		srv, err := listener.New(ctx, l, nil, upstream.MeterRouter(c.routes, c.traffic.Get(PortKey(ch.Listen))), c.logger)
 		if err != nil {
 			p.close()
 			return nil, errors.Wrapf(err, "listener %q", ch.Listen)

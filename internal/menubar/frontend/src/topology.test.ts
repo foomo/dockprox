@@ -77,6 +77,20 @@ describe("graph", () => {
     expect(r.has("internet")).toBe(false);
     expect(r.has("route:lan")).toBe(false);
   });
+
+  test("a route's paths are its own", () => {
+    const r = related(g, "route:vpn");
+    expect(r.has("up:vpn")).toBe(true);
+    expect(r.has("net:vpn")).toBe(true);
+    expect(r.has("up:bastion")).toBe(false);
+    expect(r.has("route:bastion")).toBe(false);
+  });
+
+  test("edges carry the flows that cross them", () => {
+    const flows = (id: string) => g.edges.find((x) => x.id === id)?.flows.sort();
+    expect(flows("up:vpn>up:bastion")).toEqual(["port:127.0.0.1:5432", "route:bastion"]);
+    expect(flows("tools>dockprox")).toContain("route:*");
+  });
 });
 
 test("routeNode", () => {

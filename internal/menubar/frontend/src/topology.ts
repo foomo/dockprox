@@ -39,7 +39,9 @@ export type GraphNode = {
 
 export type EdgeState = HopState | "direct";
 
-export type GraphEdge = { id: string; from: string; to: string; state: EdgeState };
+// flows are the route and port nodes whose traffic crosses an edge: its
+// traffic is theirs summed.
+export type GraphEdge = { id: string; from: string; to: string; state: EdgeState; flows: string[] };
 
 export type Graph = { nodes: GraphNode[]; edges: GraphEdge[] };
 
@@ -87,10 +89,13 @@ export function graph(paths: Pick<PathView, "upstream" | "type" | "patterns">[],
   const node = (n: Omit<GraphNode, "x" | "y">) => {
     if (!nodes.has(n.id)) nodes.set(n.id, { ...n, x: 0, y: 0 });
   };
-  const edge = (from: string, to: string, state: EdgeState) => {
+  const edge = (from: string, to: string, state: EdgeState, flow?: string) => {
     const id = `${from}>${to}`;
-    if (!edges.has(id)) edges.set(id, { id, from, to, state });
+    const e = edges.get(id) ?? { id, from, to, state, flows: [] };
+    edges.set(id, e);
+    if (flow && !e.flows.includes(flow)) e.flows.push(flow);
   };
+  const flows: string[] = [];
   const running = s.state === "running";
   let last = 3;
 
@@ -98,21 +103,22 @@ export function graph(paths: Pick<PathView, "upstream" | "type" | "patterns">[],
   node({ id: "dockprox", kind: "dockprox", label: "Dockprox", sub: s.listenAddr || "not listening", state: running ? "up" : "idle", col: 1 });
   edge("tools", "dockprox", running ? "up" : "idle");
 
-  // hops adds a chain from entry and returns its last node and state.
+  // hops adds a chain from entry, carrying entry's flow, and returns its
+  // last node and state.
   const hops = (entry: string, hs: Hop[]): [string, EdgeState] => {
     let prev = entry;
     hs.forEach((h, i) => {
       const id = `up:${h.name}`;
       node({ id, kind: "upstream", label: h.name, type: h.type, state: h.state, col: 3 + i });
       last = Math.max(last, 4 + i);
-      edge(prev, id, h.state);
+      edge(prev, id, h.state, entry);
       prev = id;
     });
     const end = hs[hs.length - 1];
     return [prev, end ? end.state : "direct"];
   };
 
-  const exits: [string, string, EdgeState][] = [];
+  const exits: [string, string, EdgeState, string][] = [];
   // exit returns where traffic leaves the last hop: the internet for
   // direct, a forward's address, or the network behind the hop.
   const exit = (hs: Hop[], hosts: string[]): string => {
@@ -141,28 +147,31 @@ export function graph(paths: Pick<PathView, "upstream" | "type" | "patterns">[],
       direct,
       col: 2,
     });
-    edge("dockprox", id, hs[0]?.state ?? "direct");
+    edge("dockprox", id, hs[0]?.state ?? "direct", id);
+    flows.push(id);
     const [end, state] = hops(id, hs);
-    exits.push([end, exit(hs, p.patterns), state]);
+    exits.push([end, exit(hs, p.patterns), state, id]);
   }
 
   for (const t of s.tunnels) {
     const id = `port:${t.listen}`;
     const hs = t.upstream ? chain(s, vias, t.upstream) : [];
     node({ id, kind: "port", label: t.listen, sub: t.target ? "TCP forward" : "SOCKS5", state: t.error ? "failed" : t.state === "listening" ? "up" : "idle", col: 2 });
-    edge("dockprox", id, t.error ? "failed" : (hs[0]?.state ?? "direct"));
+    edge("dockprox", id, t.error ? "failed" : (hs[0]?.state ?? "direct"), id);
+    flows.push(id);
     const [end, state] = hops(id, hs);
-    if (t.target) exits.push([end, `target:${t.target}`, state]);
-    else if (hs.length) exits.push([end, exit(hs, []), state]);
+    if (t.target) exits.push([end, `target:${t.target}`, state, id]);
+    else if (hs.length) exits.push([end, exit(hs, []), state, id]);
   }
+  for (const f of flows) edge("tools", "dockprox", running ? "up" : "idle", f);
 
   node({ id: "internet", kind: "internet", label: "Internet", col: last });
-  for (const [from, to, state] of exits) {
+  for (const [from, to, state, flow] of exits) {
     if (to.startsWith("target:")) {
       const addr = to.slice("target:".length);
       node({ id: to, kind: "target", label: addr, local: loopback(addr), col: last });
     }
-    edge(from, to, state);
+    edge(from, to, state, flow);
   }
   for (const n of nodes.values()) {
     if (n.kind !== "network") continue;
@@ -199,16 +208,27 @@ function layout(nodes: GraphNode[], edges: GraphEdge[]): GraphNode[] {
   return nodes;
 }
 
+// nodeFlows returns the flows that cross the node id: those of every edge
+// at it.
+export function nodeFlows(g: Graph, id: string): string[] {
+  const out = new Set<string>();
+  for (const e of g.edges) if (e.from === id || e.to === id) for (const f of e.flows) out.add(f);
+  return [...out];
+}
+
 // related returns the nodes and edges on any path through id: everything
-// that leads to it and everything it leads to.
+// that leads to it and everything it leads to. For a route or a port, the
+// paths are its own: a hop it shares leads on only for the others.
 export function related(g: Graph, id: string): Set<string> {
   const out = new Set<string>([id]);
+  const own = g.edges.filter((e) => e.flows.includes(id));
+  const edges = own.length ? own : g.edges;
   const walk = (down: boolean) => {
     const todo = [id];
     const seen = new Set<string>(todo);
     while (todo.length) {
       const cur = todo.pop() as string;
-      for (const e of g.edges) {
+      for (const e of edges) {
         const [a, b] = down ? [e.from, e.to] : [e.to, e.from];
         if (a !== cur) continue;
         out.add(e.id);
