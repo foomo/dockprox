@@ -122,14 +122,7 @@ p { margin: 0; }
 }
 .sidebar > * { --wails-draggable: no-drag; }
 .status-card { display: flex; gap: 10px; align-items: center; padding: 8px 8px 12px; margin-bottom: 6px; }
-.app-icon {
-  width: 34px; height: 34px; flex: none; border-radius: 8px;
-  display: grid; place-items: center;
-  background: linear-gradient(160deg, rgb(90 160 255), rgb(0 95 220));
-  box-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.25);
-  color: #fff;
-}
-.app-icon svg { width: 20px; height: 20px; }
+.app-icon { width: 34px; height: 34px; flex: none; border-radius: 50%; object-fit: cover; background: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.15), 0 0.5px 1.5px rgb(0 0 0 / 0.25); }
 .app-name { font-weight: 600; }
 .card-state { display: flex; gap: 5px; align-items: center; color: var(--secondary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--gray); transition: background 0.2s; }
@@ -171,6 +164,8 @@ main.full > * { max-width: none; }
 .toolbar .power { display: inline-flex; gap: 5px; align-items: center; justify-content: center; }
 .toolbar .power svg { width: 12px; height: 12px; }
 .toolbar .power .spinner { margin-right: 0; }
+.toolbar .power.start { background-color: var(--green); }
+.toolbar .power.stop { background-color: var(--red); }
 .banners { padding: 0 24px; }
 .banner {
   max-width: 640px; margin: 0 auto 8px; padding: 8px 12px; border-radius: 8px;
@@ -500,10 +495,19 @@ button.link.conn-state.failed:hover:not(:disabled) { color: var(--label); text-d
 .map-overlay { position: absolute; top: 12px; left: 12px; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 70px); overflow: auto; cursor: default; border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.16); }
 .map-overlay:empty { display: none; }
 .map-overlay .group { margin: 0; }
-.map-legend .map-hint { flex-basis: 100%; justify-content: center; color: var(--tertiary); }
+/* The info button sits top right; the node card opens below it. */
+.map-info { position: absolute; top: 12px; right: 12px; z-index: 2; cursor: default; }
+.map-info .info { width: 24px; height: 24px; padding: 0; border-radius: 50%; background: var(--sheet); color: var(--secondary); display: grid; place-items: center; box-shadow: 0 0 0 1px var(--sheet-ring), 0 4px 12px rgb(0 0 0 / 0.12); }
+.map-info .info svg { width: 16px; height: 16px; }
+.map-info .info:hover:not(:disabled), .map-info .info[aria-expanded="true"] { color: var(--label); }
+.map-info-pop {
+  position: absolute; top: 30px; right: 0; width: max-content; padding: 8px 11px; border-radius: 10px;
+  background: var(--sheet); font-size: 11px; line-height: 1.6; color: var(--secondary);
+  box-shadow: 0 0 0 1px var(--sheet-ring), 0 10px 30px rgb(0 0 0 / 0.2);
+}
 
 .map-card {
-  position: absolute; top: 12px; right: 12px; width: 264px; max-height: calc(100% - 72px); overflow: auto;
+  position: absolute; top: 44px; right: 12px; width: 264px; max-height: calc(100% - 104px); overflow: auto;
   padding: 12px; border-radius: 12px; background: var(--sheet); cursor: default;
   box-shadow: 0 0 0 1px var(--sheet-ring), 0 10px 30px rgb(0 0 0 / 0.2);
 }

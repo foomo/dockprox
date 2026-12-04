@@ -94,6 +94,8 @@ const overall = computed(() => {
 
 // Selection and hover trace a node's paths; the rest dims.
 const selected = ref<string | null>(null);
+// info shows the how-to popover under the top-right button.
+const info = ref(false);
 const hovered = ref<string | null>(null);
 const focus = computed(() => hovered.value ?? selected.value ?? (props.highlight && byId.value.has(props.highlight) ? props.highlight : null));
 const lit = computed(() => (focus.value ? related(g.value, focus.value) : null));
@@ -115,15 +117,18 @@ function bounds() {
 }
 
 const minFit = 0.72;
+// minZoom is the furthest out zooming and the Fit button go.
+const minZoom = 0.3;
 // maxFit lets a small graph grow with a large window.
 const maxFit = 1.6;
 
-function fit(): void {
+// fit scales the graph into the window. The automatic fit never goes
+// below minFit: past that, labels are too small to read, and the rest of
+// the map is a drag away. The Fit button passes minZoom to show it all.
+function fit(min = minFit): void {
   const { w, h } = view.value;
   const b = bounds();
-  // Never below minFit: past that, labels are too small to read, and
-  // the rest of the map is a drag away.
-  const k = Math.max(minFit, Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0), maxFit));
+  const k = Math.max(min, Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0), maxFit));
   // Too wide to fit: start at your tools and Dockprox; too tall: center on
   // Dockprox's row.
   const tx = (b.x1 - b.x0) * k > w ? 12 - b.x0 * k : w / 2 - ((b.x0 + b.x1) / 2) * k;
@@ -133,7 +138,7 @@ function fit(): void {
 
 function zoomAt(factor: number, cx: number, cy: number): void {
   const v = view.value;
-  const k = Math.min(3, Math.max(0.3, v.k * factor));
+  const k = Math.min(3, Math.max(minZoom, v.k * factor));
   const f = k / v.k;
   view.value = { ...v, k, tx: cx - (cx - v.tx) * f, ty: cy - (cy - v.ty) * f };
   touched = true;
@@ -164,7 +169,7 @@ function onWheel(e: WheelEvent): void {
 let drag: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null;
 
 function onDown(e: PointerEvent): void {
-  if ((e.target as Element).closest(".node, .map-card, .map-zoom")) return;
+  if ((e.target as Element).closest(".node, .map-card, .map-zoom, .map-info")) return;
   drag = { x: e.clientX, y: e.clientY, tx: view.value.tx, ty: view.value.ty, moved: false };
   (e.currentTarget as Element).setPointerCapture(e.pointerId);
 }
@@ -178,13 +183,16 @@ function onMove(e: PointerEvent): void {
 }
 
 function onUp(): void {
-  if (drag && !drag.moved) selected.value = null;
+  if (drag && !drag.moved) {
+    selected.value = null;
+    info.value = false;
+  }
   if (drag?.moved) touched = true;
   drag = null;
 }
 
 function onDbl(e: MouseEvent): void {
-  if ((e.target as Element).closest(".node, .map-card, .map-zoom")) return;
+  if ((e.target as Element).closest(".node, .map-card, .map-zoom, .map-info")) return;
   const [x, y] = local(e);
   zoomAt(1.6, x, y);
 }
@@ -520,7 +528,19 @@ const cardTraffic = computed(() => {
         <button type="button" aria-label="Zoom out" @click="zoomBy(1 / 1.25)">−</button>
         <span class="pct">{{ zoomPct }}</span>
         <button type="button" aria-label="Zoom in" @click="zoomBy(1.25)">+</button>
-        <button type="button" class="fit" @click="touched = false; fit()">Fit</button>
+        <button type="button" class="fit" @click="touched = false; fit(minZoom)">Fit</button>
+      </div>
+
+      <div class="map-info" @pointerdown.stop @dblclick.stop>
+        <button type="button" class="info" aria-label="How to use the map" :aria-expanded="info" @click="info = !info"><Icon name="info" /></button>
+        <Transition name="card">
+          <div v-if="info" class="map-info-pop" role="note">
+            <div>Drag to move</div>
+            <div>Pinch or ⌘-scroll to zoom</div>
+            <div>Double-click to zoom in</div>
+            <div>Click a node for details</div>
+          </div>
+        </Transition>
       </div>
 
       <Transition name="card">
@@ -580,7 +600,6 @@ const cardTraffic = computed(() => {
       <span><i class="stateless" />Proxy</span>
       <span><i class="direct" />Direct</span>
       <span v-if="tr" class="map-legend-traffic"><b class="dot" />Sent <b class="ring" />Received</span>
-      <span class="map-hint">Drag to move · pinch or ⌘-scroll to zoom · click a node</span>
     </div>
   </section>
 
