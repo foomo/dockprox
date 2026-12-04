@@ -48,6 +48,14 @@ func StartLogsForTest(l *LogService) func() {
 // SetHopTimeoutForTest shortens a CheckService's hop timeout.
 func SetHopTimeoutForTest(s *CheckService, d time.Duration) { s.hopTimeout = d }
 
+// StartTrafficForTest sets t's lifetime to ctx, as ServiceStartup does;
+// the returned function stops it, as ServiceShutdown does.
+func StartTrafficForTest(t *TrafficService, ctx context.Context) func() {
+	t.start(ctx)
+
+	return t.shutdown
+}
+
 // SetTrafficIntervalForTest makes t send samples every d, before Watch.
 func SetTrafficIntervalForTest(t *TrafficService, d time.Duration) {
 	t.interval = d
