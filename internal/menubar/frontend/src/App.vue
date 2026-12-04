@@ -124,8 +124,8 @@ onUnmounted(() => off?.());
         <button
           v-if="status"
           type="button"
-          class="power wide"
-          :class="{ primary: status.state === 'stopped' || status.state === 'error' }"
+          class="power wide primary"
+          :class="status.state === 'running' ? 'stop' : 'start'"
           :disabled="!!power || status.state === 'starting'"
           @click="toggle"
         >

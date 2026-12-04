@@ -34,6 +34,11 @@ export const Status = "status";
 export const SystemWake = "system:wake";
 
 /**
+ * Name of the custom event "traffic".
+ */
+export const Traffic = "traffic";
+
+/**
  * Name of the custom event "window:check".
  */
 export const WindowCheck = "window:check";

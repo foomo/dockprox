@@ -24,7 +24,7 @@ const tints: Record<Section, string> = {
 <template>
   <aside class="sidebar">
     <div class="status-card" role="status">
-      <div class="app-icon"><Icon name="route" /></div>
+      <img class="app-icon" src="./assets/logo.png" alt="" />
       <div class="grow">
         <div class="app-name">Dockprox</div>
         <div class="card-state">

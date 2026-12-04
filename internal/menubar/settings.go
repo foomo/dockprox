@@ -21,6 +21,9 @@ type Settings struct {
 	// Appearance is AppearanceSystem (the default when empty),
 	// AppearanceLight or AppearanceDark.
 	Appearance string `json:"appearance,omitempty"`
+	// Traffic counts the traffic the map shows. Nil means unset, which is
+	// on; see TrafficOn.
+	Traffic *bool `json:"traffic,omitempty"`
 }
 
 // Appearance modes of the app.
@@ -56,6 +59,11 @@ func UpdateSettings(path string, edit func(*Settings)) error {
 // AutoconnectOn returns Autoconnect, defaulting to on.
 func (s Settings) AutoconnectOn() bool {
 	return s.Autoconnect == nil || *s.Autoconnect
+}
+
+// TrafficOn returns Traffic, defaulting to on.
+func (s Settings) TrafficOn() bool {
+	return s.Traffic == nil || *s.Traffic
 }
 
 // SettingsPath returns ~/Library/Application Support/dockprox/settings.json.

@@ -16,6 +16,7 @@ function configure() {
         "config:changed": $$createType1,
         "log:lines": $$createType2,
         "status": $$createType3,
+        "traffic": $$createType4,
     }));
 }
 
@@ -24,5 +25,6 @@ const $$createType0 = menubar$0.CheckProgress.createFrom;
 const $$createType1 = menubar$0.Applied.createFrom;
 const $$createType2 = $Create.Array($Create.Any);
 const $$createType3 = menubar$0.StatusView.createFrom;
+const $$createType4 = menubar$0.TrafficView.createFrom;
 
 configure();

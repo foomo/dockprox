@@ -82,6 +82,7 @@ func run(cfgPath string) error {
 	}
 
 	ctrl.SetAutoconnect(settings.AutoconnectOn())
+	ctrl.SetTraffic(settings.TrafficOn())
 	menubar.ApplyAppearance(settings.AppearanceMode())
 
 	// Watch the config file whether or not Start succeeds, so fixing a bad
@@ -131,8 +132,11 @@ func run(cfgPath string) error {
 
 	// Notifications need the app bundle's identifier: run as a bare binary,
 	// the service would fail to start, so there is none.
+	// The map's traffic: sampled once a second while it is open.
+	trafficSvc, trafficHooks := menubar.NewTrafficService(ctrl, emitter)
+
 	services := menubar.Services(cfgSvc, logSvc, menubar.NewControlService(ctrl),
-		menubar.NewCheckService(ctrl, cfgPath, emitter), appSvc)
+		menubar.NewCheckService(ctrl, cfgPath, emitter), appSvc, trafficSvc)
 
 	var (
 		notifier *notifications.NotificationService
@@ -163,6 +167,7 @@ func run(cfgPath string) error {
 
 	win := menubar.NewWindow(app)
 	logHooks.SetVisible(win.Visible)
+	trafficHooks.SetVisible(win.Visible)
 
 	menubar.NewTray(app, ctrl, logger, win, notify)
 

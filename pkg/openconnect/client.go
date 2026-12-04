@@ -102,6 +102,13 @@ type Client struct {
 	// resolver resolves through the running tunnel's nameservers in tun
 	// mode; see Resolver.
 	resolver atomic.Pointer[net.Resolver]
+	// iface is the tun interface of the running tunnel in tun mode; see
+	// Interface.
+	iface atomic.Pointer[string]
+	// session counts the tunnels that came up, upAt is when the last one
+	// did (unix nanoseconds); see Session.
+	session atomic.Uint64
+	upAt    atomic.Int64
 }
 
 type process struct {
@@ -250,6 +257,35 @@ func (c *Client) Resolver() *net.Resolver {
 	return c.resolver.Load()
 }
 
+// Interface returns the kernel tun interface of the running tunnel, such
+// as "utun5", in tun mode while it is up; else "".
+func (c *Client) Interface() string {
+	if c.State() != sshclient.ConnConnected {
+		return ""
+	}
+
+	if p := c.iface.Load(); p != nil {
+		return *p
+	}
+
+	return ""
+}
+
+// Session returns how many tunnels came up so far: it changes whenever a
+// new tunnel replaces the last one, so per-session counts can restart.
+func (c *Client) Session() uint64 {
+	return c.session.Load()
+}
+
+// UpSince returns when the last tunnel came up, or the zero time.
+func (c *Client) UpSince() time.Time {
+	if n := c.upAt.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+
+	return time.Time{}
+}
+
 // Up clears a Down and brings the VPN up, blocking like Get, whether or not
 // autoconnect is on.
 func (c *Client) Up(ctx context.Context) error {
@@ -362,6 +398,8 @@ func (c *Client) get(ctx context.Context, explicit bool) (string, error) {
 	}
 
 	c.proc = p
+	c.upAt.Store(time.Now().UnixNano())
+	c.session.Add(1)
 	c.setLastErr(nil)
 	c.setState(sshclient.ConnConnected)
 
@@ -486,7 +524,7 @@ func (c *Client) newProcess(ctx context.Context, username string) (*process, err
 		// instead of hanging on a password. It passes stdin through, so the
 		// VPN password still arrives on openconnect's stdin.
 		p.dir = dir
-		p.cmd = exec.CommandContext(c.ctx, c.sudo, append([]string{"-n", c.openconnect, "--script", tunScript(c.vpncScript, filepath.Join(dir, "dns"), c.gatewayFile), "--user", username}, c.args...)...) //nolint:gosec,contextcheck // binaries from lookPath, args from config; ctx deliberately not inherited
+		p.cmd = exec.CommandContext(c.ctx, c.sudo, append([]string{"-n", c.openconnect, "--script", tunScript(c.vpncScript, filepath.Join(dir, "dns"), filepath.Join(dir, "tundev"), c.gatewayFile), "--user", username}, c.args...)...) //nolint:gosec,contextcheck // binaries from lookPath, args from config; ctx deliberately not inherited
 		// Own process group: SIGKILL cannot be relayed by sudo, so the kill
 		// goes to the group, which holds sudo and openconnect.
 		p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -519,6 +557,12 @@ func (c *Client) ready(ctx context.Context, p *process) bool {
 		}
 
 		c.resolver.Store(newResolver(strings.Fields(string(b))))
+
+		// Written before dns, so it is there once dns is.
+		if b, err := os.ReadFile(filepath.Join(p.dir, "tundev")); err == nil {
+			iface := strings.TrimSpace(string(b))
+			c.iface.Store(&iface)
+		}
 
 		return true
 	}
@@ -591,15 +635,16 @@ func (c *Client) signal(p *process, sig syscall.Signal) error {
 
 // tunScript wraps vpncScript for --script: it runs it without the VPN's
 // nameservers, so the system resolver is left alone, and once the tunnel is
-// configured writes those nameservers to dnsFile for DNS. It also keeps the
+// configured writes the tun interface to devFile and then those nameservers
+// to dnsFile for DNS, so devFile is there once dnsFile is. It also keeps the
 // VPN gateway in gwFile from connect until disconnect, so a session that
 // never reached disconnect leaves it for clearStaleRoute. openconnect runs
 // the script through /bin/sh.
-func tunScript(vpncScript, dnsFile, gwFile string) string {
+func tunScript(vpncScript, dnsFile, devFile, gwFile string) string {
 	return "dns=$INTERNAL_IP4_DNS; unset INTERNAL_IP4_DNS INTERNAL_IP6_DNS; " +
 		shellQuote(vpncScript) + "; rc=$?; " +
 		"case \"$reason\" in " +
-		"connect) printf '%s\\n' \"$VPNGATEWAY\" > " + shellQuote(gwFile) + "; printf '%s\\n' \"$dns\" > " + shellQuote(dnsFile) + ";; " +
+		"connect) printf '%s\\n' \"$VPNGATEWAY\" > " + shellQuote(gwFile) + "; printf '%s\\n' \"$TUNDEV\" > " + shellQuote(devFile) + "; printf '%s\\n' \"$dns\" > " + shellQuote(dnsFile) + ";; " +
 		"disconnect) rm -f " + shellQuote(gwFile) + ";; " +
 		"esac; exit $rc"
 }

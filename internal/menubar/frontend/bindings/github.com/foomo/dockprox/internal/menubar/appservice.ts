@@ -89,5 +89,12 @@ export function SetStartAtLogin(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3831521160, on);
 }
 
+/**
+ * SetTraffic saves and applies whether the map's traffic is counted.
+ */
+export function SetTraffic(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2724017771, on);
+}
+
 // Private type creation functions
 const $$createType0 = $models.AppPrefs.createFrom;

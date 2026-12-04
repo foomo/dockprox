@@ -7,7 +7,10 @@
 // packets. Scroll or drag pans, pinch or ⌘-scroll zooms; clicking a node
 // traces its paths and opens its card with the actions. highlight traces
 // a node's paths while nothing is hovered or selected; the default slot
-// floats over the top left.
+// floats over the top left. While the map is open it also shows the
+// traffic: edges thicken and carry packets as fast as the bytes flow
+// (filled dots are sent, rings received), nodes print their live rate, and
+// a card shows totals and the last two minutes.
 import { computed, inject, onMounted, onUnmounted, ref, watch } from "vue";
 import type { PathView, StatusView } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
 import FailureSheet from "./FailureSheet.vue";
@@ -16,8 +19,12 @@ import { typeLabels } from "./check";
 import { type ConnRow, tunnelRow, upstreamRow } from "./connections";
 import type { Section } from "./status";
 import { type EdgeState, type GraphEdge, type GraphNode, type Vias, graph, related } from "./topology";
+import { formatBytes, formatRate, level } from "./traffic";
+import TrafficPanel from "./TrafficPanel.vue";
+import TrafficSpark from "./TrafficSpark.vue";
 import { useConnActions } from "./useConnActions";
 import type { Draft } from "./useDraft";
+import { useTraffic } from "./useTraffic";
 
 const props = defineProps<{ status: StatusView; paths: PathView[]; highlight?: string | null }>();
 const emit = defineEmits<{ navigate: [section: Section] }>();
@@ -45,10 +52,50 @@ function edgePath(e: GraphEdge): { d: string; mx: number; my: number } {
   const my = (a.y + b.y) / 2;
   return { d: `M${x0},${a.y} C${x1},${a.y} ${x2},${b.y} ${x3},${b.y}`, mx, my };
 }
-const edges = computed(() => g.value.edges.map((e) => ({ ...e, ...edgePath(e) })));
+// The traffic, once a sample arrived; before that the map looks as it
+// always did.
+const traffic = useTraffic(() => g.value);
+const tr = computed(() => (traffic.ready.value ? traffic.live.value : null));
+const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// packets and durs by tier: more and faster packets the busier an edge.
+const packets = [0, 1, 2, 3, 5];
+const durs = [0, 3.2, 2.2, 1.4, 0.9];
+
+const edges = computed(() =>
+  g.value.edges.map((e) => {
+    const t = tr.value?.get(e.id);
+    const lv = t ? level(t.rate.in + t.rate.out) : 0;
+    return { ...e, ...edgePath(e), lv, tin: t?.tiers.in ?? 0, tout: t?.tiers.out ?? 0 };
+  }),
+);
+
+// rateLine is a node's live traffic, or its total while idle.
+function rateLine(id: string): { active: boolean; rx: string; tx: string; total: string } | null {
+  const t = tr.value?.get(id);
+  if (!t) return null;
+  const sh = traffic.shown.value.get(id);
+  const active = t.active;
+  const sum = (sh?.totalIn ?? t.total.in) + (sh?.totalOut ?? t.total.out);
+  if (!active && !sum) return null;
+  return { active, rx: formatRate(sh?.in ?? t.rate.in), tx: formatRate(sh?.out ?? t.rate.out), total: formatBytes(sum) };
+}
+
+// lines is rateLine for every node, once per render.
+const lines = computed(() => new Map(g.value.nodes.map((n) => [n.id, n.kind === "tools" ? null : rateLine(n.id)])));
+
+// The corner summary: everything through Dockprox.
+const overall = computed(() => {
+  const t = tr.value?.get("dockprox");
+  if (!t) return null;
+  const sh = traffic.shown.value.get("dockprox");
+  return { rx: formatRate(sh?.in ?? 0), tx: formatRate(sh?.out ?? 0), history: traffic.history.value.get("dockprox") ?? [] };
+});
 
 // Selection and hover trace a node's paths; the rest dims.
 const selected = ref<string | null>(null);
+// info shows the how-to popover under the top-right button.
+const info = ref(false);
 const hovered = ref<string | null>(null);
 const focus = computed(() => hovered.value ?? selected.value ?? (props.highlight && byId.value.has(props.highlight) ? props.highlight : null));
 const lit = computed(() => (focus.value ? related(g.value, focus.value) : null));
@@ -70,15 +117,18 @@ function bounds() {
 }
 
 const minFit = 0.72;
+// minZoom is the furthest out zooming and the Fit button go.
+const minZoom = 0.3;
 // maxFit lets a small graph grow with a large window.
 const maxFit = 1.6;
 
-function fit(): void {
+// fit scales the graph into the window. The automatic fit never goes
+// below minFit: past that, labels are too small to read, and the rest of
+// the map is a drag away. The Fit button passes minZoom to show it all.
+function fit(min = minFit): void {
   const { w, h } = view.value;
   const b = bounds();
-  // Never below minFit: past that, labels are too small to read, and
-  // the rest of the map is a drag away.
-  const k = Math.max(minFit, Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0), maxFit));
+  const k = Math.max(min, Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0), maxFit));
   // Too wide to fit: start at your tools and Dockprox; too tall: center on
   // Dockprox's row.
   const tx = (b.x1 - b.x0) * k > w ? 12 - b.x0 * k : w / 2 - ((b.x0 + b.x1) / 2) * k;
@@ -88,7 +138,7 @@ function fit(): void {
 
 function zoomAt(factor: number, cx: number, cy: number): void {
   const v = view.value;
-  const k = Math.min(3, Math.max(0.3, v.k * factor));
+  const k = Math.min(3, Math.max(minZoom, v.k * factor));
   const f = k / v.k;
   view.value = { ...v, k, tx: cx - (cx - v.tx) * f, ty: cy - (cy - v.ty) * f };
   touched = true;
@@ -119,7 +169,7 @@ function onWheel(e: WheelEvent): void {
 let drag: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null;
 
 function onDown(e: PointerEvent): void {
-  if ((e.target as Element).closest(".node, .map-card, .map-zoom")) return;
+  if ((e.target as Element).closest(".node, .map-card, .map-zoom, .map-info")) return;
   drag = { x: e.clientX, y: e.clientY, tx: view.value.tx, ty: view.value.ty, moved: false };
   (e.currentTarget as Element).setPointerCapture(e.pointerId);
 }
@@ -133,20 +183,23 @@ function onMove(e: PointerEvent): void {
 }
 
 function onUp(): void {
-  if (drag && !drag.moved) selected.value = null;
+  if (drag && !drag.moved) {
+    selected.value = null;
+    info.value = false;
+  }
   if (drag?.moved) touched = true;
   drag = null;
 }
 
 function onDbl(e: MouseEvent): void {
-  if ((e.target as Element).closest(".node, .map-card, .map-zoom")) return;
+  if ((e.target as Element).closest(".node, .map-card, .map-zoom, .map-info")) return;
   const [x, y] = local(e);
   zoomAt(1.6, x, y);
 }
 
 // cardW is the card's width plus its margins; a picked node under the
 // card slides into the free area left of it.
-const cardW = 264;
+const cardW = 288;
 
 function pick(n: GraphNode): void {
   selected.value = selected.value === n.id ? null : n.id;
@@ -254,6 +307,19 @@ function short(s: string): string {
 }
 
 const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
+
+// The card's traffic: the picked node's, and a route's rules.
+const cardTraffic = computed(() => {
+  const n = sel.value;
+  if (!n || n.kind === "tools" || !tr.value) return null;
+  const live = traffic.live.value;
+  const shown = traffic.shown.value;
+  const rules =
+    n.kind === "route"
+      ? (n.id === "route:*" ? ["*"] : (n.hosts ?? [])).map((p) => ({ pattern: p, live: live.get(`rule:${p}`), shown: shown.get(`rule:${p}`) }))
+      : undefined;
+  return { live: live.get(n.id), shown: shown.get(n.id), history: traffic.history.value.get(n.id) ?? [], rules: rules && rules.length > 1 ? rules : undefined };
+});
 </script>
 
 <template>
@@ -290,11 +356,37 @@ const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
         <rect :width="view.w" :height="view.h" fill="url(#map-dots)" />
 
         <g :transform="`translate(${view.tx} ${view.ty}) scale(${view.k})`">
-          <!-- Edges, under the nodes. -->
-          <g v-for="e in edges" :key="e.id" class="edge" :class="[e.state, { dim: dim(e.id), lit: lit?.has(e.id) }]">
+          <!-- Edges, under the nodes. With traffic, an edge thickens with
+               its rate and carries packets each way: filled dots are sent,
+               rings received. A tier change re-keys the packets, so their
+               animation restarts only then. -->
+          <g
+            v-for="e in edges"
+            :key="e.id"
+            class="edge"
+            :class="[e.state, { dim: dim(e.id), lit: lit?.has(e.id), busy: e.tin || e.tout }]"
+          >
             <path :id="`p-${e.id}`" :d="e.d" class="edge-under" />
-            <path :d="e.d" class="edge-line" />
-            <template v-if="e.state === 'up' || e.state === 'direct' || e.state === 'stateless'">
+            <path v-if="tr" :d="e.d" class="edge-glow" :style="{ strokeWidth: `${5 + 9 * e.lv}px`, opacity: e.tin || e.tout ? 0.05 + 0.15 * e.lv : 0 }" />
+            <path :d="e.d" class="edge-line" :style="tr ? { strokeWidth: `${2 + 2.5 * e.lv}px` } : undefined" />
+            <template v-if="reduced" />
+            <template v-else-if="tr">
+              <circle v-for="i in packets[e.tout]" :key="`o${e.tout}-${i}`" r="2.7" class="packet">
+                <animateMotion :dur="`${durs[e.tout]}s`" :begin="`${(-(i - 1) * (durs[e.tout] ?? 1)) / (packets[e.tout] ?? 1)}s`" repeatCount="indefinite" :path="e.d" />
+              </circle>
+              <circle v-for="i in packets[e.tin]" :key="`i${e.tin}-${i}`" r="2.5" class="packet recv">
+                <animateMotion
+                  :dur="`${durs[e.tin]}s`"
+                  :begin="`${(-(i - 0.5) * (durs[e.tin] ?? 1)) / (packets[e.tin] ?? 1)}s`"
+                  repeatCount="indefinite"
+                  keyPoints="1;0"
+                  keyTimes="0;1"
+                  calcMode="linear"
+                  :path="e.d"
+                />
+              </circle>
+            </template>
+            <template v-else-if="e.state === 'up' || e.state === 'direct' || e.state === 'stateless'">
               <circle v-for="i in e.state === 'up' ? 3 : 1" :key="i" r="2.6" class="packet">
                 <animateMotion :dur="e.state === 'up' ? '2.4s' : '3.6s'" :begin="`${(i - 1) * 0.8}s`" repeatCount="indefinite" :path="e.d" />
               </circle>
@@ -408,6 +500,12 @@ const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
             </g>
             <text :y="(radius[n.kind] ?? 20) + 16" class="label">{{ short(n.label) }}<title>{{ n.label }}</title></text>
             <text v-if="n.sub" :y="(radius[n.kind] ?? 20) + 29" class="sub">{{ n.sub }}</text>
+            <text v-if="lines.get(n.id)" :y="(radius[n.kind] ?? 20) + (n.sub ? 43 : 30)" class="rate" :class="{ idle: !lines.get(n.id)?.active }">
+              <template v-if="lines.get(n.id)?.active">
+                <tspan class="arrow rx">↓</tspan> {{ lines.get(n.id)?.rx }}<tspan class="arrow tx" dx="7">↑</tspan> {{ lines.get(n.id)?.tx }}
+              </template>
+              <template v-else>{{ lines.get(n.id)?.total }}</template>
+            </text>
           </g>
         </g>
       </svg>
@@ -416,11 +514,33 @@ const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
         <slot />
       </div>
 
+      <Transition name="card">
+        <div v-if="overall" class="map-throughput" role="status" :aria-label="`All traffic: received ${overall.rx}, sent ${overall.tx}`" @pointerdown.stop @dblclick.stop>
+          <TrafficSpark :points="overall.history" :width="72" :height="24" :seconds="60" compact />
+          <div class="map-throughput-nums">
+            <span><i class="rx" />{{ overall.rx }}</span>
+            <span><i class="tx" />{{ overall.tx }}</span>
+          </div>
+        </div>
+      </Transition>
+
       <div class="map-zoom" @pointerdown.stop @dblclick.stop>
         <button type="button" aria-label="Zoom out" @click="zoomBy(1 / 1.25)">−</button>
         <span class="pct">{{ zoomPct }}</span>
         <button type="button" aria-label="Zoom in" @click="zoomBy(1.25)">+</button>
-        <button type="button" class="fit" @click="touched = false; fit()">Fit</button>
+        <button type="button" class="fit" @click="touched = false; fit(minZoom)">Fit</button>
+      </div>
+
+      <div class="map-info" @pointerdown.stop @dblclick.stop>
+        <button type="button" class="info" aria-label="How to use the map" :aria-expanded="info" @click="info = !info"><Icon name="info" /></button>
+        <Transition name="card">
+          <div v-if="info" class="map-info-pop" role="note">
+            <div>Drag to move</div>
+            <div>Pinch or ⌘-scroll to zoom</div>
+            <div>Double-click to zoom in</div>
+            <div>Click a node for details</div>
+          </div>
+        </Transition>
       </div>
 
       <Transition name="card">
@@ -440,6 +560,15 @@ const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
           </div>
           <p v-if="card.row?.failure" class="map-card-note">{{ card.row.failure.message }}</p>
           <p v-if="card.note" class="map-card-note">{{ card.note }}</p>
+          <TrafficPanel
+            v-if="cardTraffic"
+            :node="card.n"
+            :live="cardTraffic.live"
+            :shown="cardTraffic.shown"
+            :history="cardTraffic.history"
+            :now="traffic.now.value"
+            :rules="cardTraffic.rules"
+          />
           <template v-if="card.hosts?.length">
             <div class="map-card-sub">{{ card.n.kind === "route" ? "Hosts" : "Hosts through it" }}</div>
             <ul class="map-hosts">
@@ -470,7 +599,7 @@ const zoomPct = computed(() => `${Math.round(view.value.k * 100)}%`);
       <span><i class="idle" />Not connected</span>
       <span><i class="stateless" />Proxy</span>
       <span><i class="direct" />Direct</span>
-      <span class="map-hint">Drag to move · pinch or ⌘-scroll to zoom · click a node</span>
+      <span v-if="tr" class="map-legend-traffic"><b class="dot" />Sent <b class="ring" />Received</span>
     </div>
   </section>
 

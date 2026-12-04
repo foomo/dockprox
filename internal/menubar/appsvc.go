@@ -42,13 +42,17 @@ type AppHooks struct {
 type autoconnecter interface {
 	Autoconnect() bool
 	SetAutoconnect(on bool)
+	TrafficOn() bool
+	SetTraffic(on bool)
 }
 
 // AppPrefs are the app's preferences as Settings shows them.
 type AppPrefs struct {
-	Version      string `json:"version"`
-	Appearance   string `json:"appearance"`
-	Autoconnect  bool   `json:"autoconnect"`
+	Version     string `json:"version"`
+	Appearance  string `json:"appearance"`
+	Autoconnect bool   `json:"autoconnect"`
+	// Traffic is set while the map's traffic is counted.
+	Traffic      bool   `json:"traffic"`
 	StartAtLogin bool   `json:"startAtLogin"`
 	LogPath      string `json:"logPath"`
 	SudoersPath  string `json:"sudoersPath"`
@@ -80,6 +84,7 @@ func (s *AppService) Prefs() (AppPrefs, error) {
 		Version:     s.hooks.Version,
 		Appearance:  st.AppearanceMode(),
 		Autoconnect: s.ctrl.Autoconnect(),
+		Traffic:     s.ctrl.TrafficOn(),
 		LogPath:     s.hooks.LogPath,
 		SudoersPath: s.hooks.SudoersPath,
 	}
@@ -129,6 +134,17 @@ func (s *AppService) SetAutoconnect(on bool) error {
 	}
 
 	s.ctrl.SetAutoconnect(on)
+
+	return nil
+}
+
+// SetTraffic saves and applies whether the map's traffic is counted.
+func (s *AppService) SetTraffic(on bool) error {
+	if err := UpdateSettings(s.path, func(st *Settings) { st.Traffic = &on }); err != nil {
+		return err
+	}
+
+	s.ctrl.SetTraffic(on)
 
 	return nil
 }
