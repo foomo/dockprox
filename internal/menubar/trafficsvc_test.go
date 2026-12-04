@@ -1,6 +1,7 @@
 package menubar_test
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -60,4 +61,30 @@ func TestTrafficService_Watch(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond)
 	assert.Len(t, e.named(menubar.EventTraffic), n, "nothing is sent once the map stops watching")
+}
+
+func TestTrafficService_Lifetime(t *testing.T) {
+	e := &fakeEmitter{}
+	svc, hooks := menubar.NewTrafficService(&fakeTraffic{}, e)
+	menubar.SetTrafficIntervalForTest(svc, 10*time.Millisecond)
+	hooks.SetVisible(func() bool { return true })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	stop := menubar.StartTrafficForTest(svc, ctx)
+
+	svc.Watch(true)
+	assert.Eventually(t, func() bool { return len(e.named(menubar.EventTraffic)) >= 1 }, 2*time.Second, 5*time.Millisecond)
+
+	stop()
+	time.Sleep(30 * time.Millisecond)
+
+	n := len(e.named(menubar.EventTraffic))
+
+	time.Sleep(50 * time.Millisecond)
+	assert.Len(t, e.named(menubar.EventTraffic), n, "shutdown stops the samples")
+
+	cancel()
+	svc.Watch(true)
+	time.Sleep(50 * time.Millisecond)
+	assert.Len(t, e.named(menubar.EventTraffic), n, "Watch starts nothing once the app is gone")
 }
