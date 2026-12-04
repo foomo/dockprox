@@ -82,6 +82,7 @@ func run(cfgPath string) error {
 	}
 
 	ctrl.SetAutoconnect(settings.AutoconnectOn())
+	ctrl.SetTraffic(settings.TrafficOn())
 	menubar.ApplyAppearance(settings.AppearanceMode())
 
 	// Watch the config file whether or not Start succeeds, so fixing a bad

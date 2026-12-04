@@ -50,19 +50,30 @@ func (r *Routes) Store(m *match.Matcher, reg *upstream.Registry) {
 func (r *Routes) Route(host string) upstream.Dialer {
 	s := r.snap.Load()
 	if s == nil || s.reg == nil {
-		return upstream.Metered(direct, r.meters.Load().Get(RuleOtherKey))
+		return upstream.Metered(direct, r.counter(RuleOtherKey))
 	}
 
 	if s.matcher != nil {
 		if rule, ok := s.matcher.First(host); ok {
 			key := RuleKey(rule.Pattern)
 			if d, ok := s.reg.Get(rule.Upstream); ok {
-				return upstream.Metered(d, r.meters.Load().Get(key))
+				return upstream.Metered(d, r.counter(key))
 			}
 
-			return upstream.Metered(s.reg.Direct(), r.meters.Load().Get(key))
+			return upstream.Metered(s.reg.Direct(), r.counter(key))
 		}
 	}
 
-	return upstream.Metered(s.reg.Direct(), r.meters.Load().Get(RuleOtherKey))
+	return upstream.Metered(s.reg.Direct(), r.counter(RuleOtherKey))
+}
+
+// counter returns the meter of key, or nil without a meter set or while it
+// is switched off, so the dialer is not wrapped at all.
+func (r *Routes) counter(key string) *meter.Counter {
+	s := r.meters.Load()
+	if !s.Enabled() {
+		return nil
+	}
+
+	return s.Get(key)
 }

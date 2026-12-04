@@ -71,7 +71,25 @@ export function useTraffic(graph: () => Graph): Traffic {
     frame = k < 1 ? requestAnimationFrame(step) : 0;
   };
 
+  // clear forgets everything, for a sample that says counting is off: the
+  // map then looks as it does without traffic.
+  const clear = () => {
+    prev = null;
+    held.clear();
+    lastOn.clear();
+    live.value = new Map();
+    shown.value = new Map();
+    history.value = new Map();
+    from = new Map();
+    to = new Map();
+    ready.value = false;
+  };
+
   const take = (v: TrafficView) => {
+    if (!v.enabled) {
+      clear();
+      return;
+    }
     const g = graph();
     const cur = counts(v, g);
     // Each rule too, for a route's card.

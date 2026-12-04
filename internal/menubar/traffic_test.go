@@ -117,3 +117,23 @@ rules:
 	assert.Equal(t, uint64(5), r.Out)
 	assert.Equal(t, int64(1), r.Open)
 }
+
+func TestController_TrafficOff(t *testing.T) {
+	ctrl := menubar.New(writeTestConfig(t, t.TempDir()), newTestLogger())
+	t.Cleanup(func() { _ = ctrl.Stop() })
+
+	assert.True(t, ctrl.TrafficOn(), "on by default")
+	ctrl.Router().Route("example.com")
+
+	ctrl.SetTraffic(false)
+	assert.False(t, ctrl.TrafficOn())
+
+	v := ctrl.Traffic()
+	assert.False(t, v.Enabled)
+	assert.Empty(t, v.Rules, "nothing is reported while off")
+
+	ctrl.SetTraffic(true)
+	v = ctrl.Traffic()
+	assert.True(t, v.Enabled)
+	assert.Contains(t, v.Rules, "*")
+}

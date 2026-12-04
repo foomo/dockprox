@@ -115,3 +115,27 @@ func TestSet(t *testing.T) {
 	assert.Equal(t, uint64(16), snap["rule:a"].Out)
 	assert.Equal(t, []string{"rule:a"}, s.Keys())
 }
+
+func TestSet_Enabled(t *testing.T) {
+	s := meter.NewSet()
+	c := s.Get("rule:a")
+	assert.True(t, s.Enabled())
+
+	a, b := net.Pipe()
+	defer b.Close()
+
+	s.SetEnabled(false)
+	assert.False(t, s.Enabled())
+	assert.Same(t, a, c.Conn(a), "a switched off set leaves new conns as they are")
+
+	c.Add(5, 5)
+	s.SetEnabled(true)
+	assert.Zero(t, c.Load().In, "switching on restarts the totals")
+	assert.NotSame(t, a, c.Conn(a))
+
+	s.SetEnabled(true)
+
+	var nilSet *meter.Set
+	assert.False(t, nilSet.Enabled())
+	nilSet.SetEnabled(true)
+}

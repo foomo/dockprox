@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // SettingsPage holds the app's preferences (appearance, autoconnect,
-// start at login, Full Disk Access), the config file, the general config
-// fields and tun mode's sudoers file.
+// traffic on the map, start at login, Full Disk Access), the config file,
+// the general config fields and tun mode's sudoers file.
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { AppService, ConfigService } from "../bindings/github.com/foomo/dockprox/internal/menubar";
 import type { AppPrefs } from "../bindings/github.com/foomo/dockprox/internal/menubar/models";
@@ -107,6 +107,21 @@ onUnmounted(() => document.removeEventListener("visibilitychange", onVisible));
         role="switch"
         :checked="autoconnect"
         @change="run(() => AppService.SetAutoconnect(($event.target as HTMLInputElement).checked))"
+      >
+    </div>
+    <div class="group-row">
+      <label class="grow" for="traffic">
+        <div>Show traffic on the map</div>
+        <div class="row-detail">Count the bytes through each route, local port and connection, for live rates and totals on the map. Off: nothing is counted.</div>
+      </label>
+      <input
+        id="traffic"
+        class="switch"
+        type="checkbox"
+        role="switch"
+        :checked="prefs?.traffic"
+        :disabled="!prefs"
+        @change="run(() => AppService.SetTraffic(($event.target as HTMLInputElement).checked))"
       >
     </div>
     <div class="group-row">

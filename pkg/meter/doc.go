@@ -4,5 +4,6 @@
 // an upstream, so a window can sample them.
 //
 // Counting is a few atomic adds per Read or Write. A nil Counter counts
-// nothing and leaves conns unwrapped, so metering is opt-in.
+// nothing and leaves conns unwrapped, so metering is opt-in; a Set can be
+// switched off, and its counters then leave new conns unwrapped too.
 package meter

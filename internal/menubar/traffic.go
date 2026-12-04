@@ -47,6 +47,8 @@ type TrafficCount struct {
 type TrafficView struct {
 	// At is when it was taken, in unix milliseconds.
 	At int64 `json:"at"`
+	// Enabled is set while traffic is counted; off, the maps are empty.
+	Enabled bool `json:"enabled"`
 	// Hops are by upstream name, Rules by pattern ("*" for hosts no rule
 	// matches), Ports by listen address.
 	Hops  map[string]TrafficCount `json:"hops"`
@@ -75,14 +77,26 @@ func (c *ProxyController) meteredBuild(build supervisor.BuildFunc) supervisor.Bu
 	}
 }
 
+// SetTraffic switches traffic counting on or off. Off, new connections
+// are not counted and no interface is read; on again, the totals restart.
+func (c *ProxyController) SetTraffic(on bool) { c.traffic.SetEnabled(on) }
+
+// TrafficOn reports whether traffic is counted.
+func (c *ProxyController) TrafficOn() bool { return c.traffic.Enabled() }
+
 // Traffic samples every counter. A VPN in tun mode reports its interface's
 // counters, which include other apps, with Dockprox's own share in Own.
+// With counting off it is empty.
 func (c *ProxyController) Traffic() TrafficView {
 	v := TrafficView{
-		At:    time.Now().UnixMilli(),
-		Hops:  map[string]TrafficCount{},
-		Rules: map[string]TrafficCount{},
-		Ports: map[string]TrafficCount{},
+		At:      time.Now().UnixMilli(),
+		Enabled: c.traffic.Enabled(),
+		Hops:    map[string]TrafficCount{},
+		Rules:   map[string]TrafficCount{},
+		Ports:   map[string]TrafficCount{},
+	}
+	if !v.Enabled {
+		return v
 	}
 
 	snap := c.traffic.Snapshot()

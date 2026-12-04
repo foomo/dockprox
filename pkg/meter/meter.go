@@ -29,6 +29,8 @@ type Counter struct {
 	open  atomic.Int64
 	conns atomic.Uint64
 	since atomic.Int64 // unix nanoseconds
+	// off is the switch of the Set the counter belongs to, or nil.
+	off *atomic.Bool
 }
 
 // New returns a Counter that starts now.
@@ -88,9 +90,10 @@ func (c *Counter) Load() Sample {
 	}
 }
 
-// Conn returns nc counted by c, or nc itself when either is nil.
+// Conn returns nc counted by c, or nc itself when either is nil or c's
+// Set is switched off.
 func (c *Counter) Conn(nc net.Conn) net.Conn {
-	if c == nil || nc == nil {
+	if c == nil || nc == nil || (c.off != nil && c.off.Load()) {
 		return nc
 	}
 
@@ -149,14 +152,41 @@ func (m *conn) CloseWrite() error {
 func (m *conn) Unwrap() net.Conn { return m.Conn }
 
 // Set holds Counters by key. It is safe for concurrent use; the nil Set
-// hands out nil Counters, which count nothing.
+// hands out nil Counters, which count nothing. A Set switched off keeps its
+// counters, which then leave new conns unwrapped.
 type Set struct {
-	mu sync.Mutex
-	m  map[string]*Counter
+	mu  sync.Mutex
+	m   map[string]*Counter
+	off atomic.Bool
 }
 
 // NewSet returns an empty Set.
 func NewSet() *Set { return &Set{m: map[string]*Counter{}} }
+
+// SetEnabled switches counting on or off. Switching it on restarts every
+// counter, so no total spans a time it was off. Conns counted when it is
+// switched off are counted until they close.
+func (s *Set) SetEnabled(on bool) {
+	if s == nil {
+		return
+	}
+
+	if !s.off.Swap(!on) || !on {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, c := range s.m {
+		c.Reset()
+	}
+}
+
+// Enabled reports whether the Set counts; the nil Set does not.
+func (s *Set) Enabled() bool {
+	return s != nil && !s.off.Load()
+}
 
 // Get returns the Counter for key, creating it on first use.
 func (s *Set) Get(key string) *Counter {
@@ -170,6 +200,7 @@ func (s *Set) Get(key string) *Counter {
 	c, ok := s.m[key]
 	if !ok {
 		c = New()
+		c.off = &s.off
 		s.m[key] = c
 	}
 

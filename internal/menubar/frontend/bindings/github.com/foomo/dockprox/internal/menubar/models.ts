@@ -19,6 +19,11 @@ export class AppPrefs {
     "version": string;
     "appearance": string;
     "autoconnect": boolean;
+
+    /**
+     * Traffic is set while the map's traffic is counted.
+     */
+    "traffic": boolean;
     "startAtLogin": boolean;
     "logPath": string;
     "sudoersPath": string;
@@ -44,6 +49,9 @@ export class AppPrefs {
         }
         if (!("autoconnect" in $$source)) {
             this["autoconnect"] = false;
+        }
+        if (!("traffic" in $$source)) {
+            this["traffic"] = false;
         }
         if (!("startAtLogin" in $$source)) {
             this["startAtLogin"] = false;
@@ -956,6 +964,11 @@ export class TrafficView {
     "at": number;
 
     /**
+     * Enabled is set while traffic is counted; off, the maps are empty.
+     */
+    "enabled": boolean;
+
+    /**
      * Hops are by upstream name, Rules by pattern ("*" for hosts no rule
      * matches), Ports by listen address.
      */
@@ -967,6 +980,9 @@ export class TrafficView {
     constructor($$source: Partial<TrafficView> = {}) {
         if (!("at" in $$source)) {
             this["at"] = 0;
+        }
+        if (!("enabled" in $$source)) {
+            this["enabled"] = false;
         }
         if (!("hops" in $$source)) {
             this["hops"] = {};
@@ -985,18 +1001,18 @@ export class TrafficView {
      * Creates a new TrafficView instance from a string or object.
      */
     static createFrom($$source: any = {}): TrafficView {
-        const $$createField1_0 = $$createType28;
         const $$createField2_0 = $$createType28;
         const $$createField3_0 = $$createType28;
+        const $$createField4_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("hops" in $$parsedSource) {
-            $$parsedSource["hops"] = $$createField1_0($$parsedSource["hops"]);
+            $$parsedSource["hops"] = $$createField2_0($$parsedSource["hops"]);
         }
         if ("rules" in $$parsedSource) {
-            $$parsedSource["rules"] = $$createField2_0($$parsedSource["rules"]);
+            $$parsedSource["rules"] = $$createField3_0($$parsedSource["rules"]);
         }
         if ("ports" in $$parsedSource) {
-            $$parsedSource["ports"] = $$createField3_0($$parsedSource["ports"]);
+            $$parsedSource["ports"] = $$createField4_0($$parsedSource["ports"]);
         }
         return new TrafficView($$parsedSource as Partial<TrafficView>);
     }
