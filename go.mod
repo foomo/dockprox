@@ -6,9 +6,9 @@ go 1.27.4
 ignore ./internal/menubar/frontend/node_modules
 
 require (
-	github.com/charmbracelet/fang v1.0.0
-	github.com/charmbracelet/log v1.0.0
-	github.com/fsnotify/fsnotify v1.9.0
+	github.com/charmbracelet/fang v1.0.1
+	github.com/charmbracelet/log v1.0.1
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/invopop/jsonschema v0.14.0
 	github.com/knadh/koanf/parsers/yaml v1.1.1
 	github.com/knadh/koanf/providers/rawbytes v1.0.1
