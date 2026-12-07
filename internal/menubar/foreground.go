@@ -46,6 +46,7 @@ import "C"
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -59,6 +60,11 @@ import (
 // out regardless once this expires.
 const activationWait = 500 * time.Millisecond
 
+// reopenWindow is how long after an activation a reopen event counts as
+// ours. Activating through Launch Services sends the app a reopen, and
+// Wails shows every hidden window on a reopen.
+const reopenWindow = 2 * time.Second
+
 // foreground keeps the app frontmost while any agent sign request is
 // pending. 1Password suppresses its approval prompt for apps that are not
 // in front, and a menu bar (accessory) app never is on its own.
@@ -69,6 +75,10 @@ type foreground struct {
 	// visible reports whether the config window is shown; the app then
 	// stays in front after an approval.
 	visible func() bool
+
+	// activating is when activate last asked to come to the front, in
+	// UnixNano; a reopen soon after is ours and must not show the window.
+	activating atomic.Int64
 
 	mu        sync.Mutex
 	pending   int
@@ -82,6 +92,16 @@ func newForeground(app *application.App, logger *log.Logger, visible func() bool
 		select {
 		case f.active <- struct{}{}:
 		default:
+		}
+	})
+
+	// A hook runs before the listeners, Wails' own reopen handler among
+	// them, and cancelling stops them. A reopen from the user (Finder,
+	// Spotlight) still shows the window.
+	app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
+		if time.Since(time.Unix(0, f.activating.Load())) < reopenWindow {
+			f.logger.Debug("foreground: ignore own reopen")
+			e.Cancel()
 		}
 	})
 
@@ -135,6 +155,8 @@ func (f *foreground) activate() {
 
 	start := time.Now()
 	res := make(chan int, 1)
+
+	f.activating.Store(start.UnixNano())
 
 	application.InvokeAsync(func() { res <- activateApp() })
 
