@@ -1,4 +1,4 @@
-[![GoDoc](https://godoc.org/github.com/foomo/dockprox?status.svg)](https://godoc.org/github.com/foomo/dockprox)
+[![Go Reference](https://pkg.go.dev/badge/github.com/foomo/dockprox.svg)](https://pkg.go.dev/github.com/foomo/dockprox)
 [![Coverage](https://img.shields.io/codecov/c/github/foomo/dockprox?style=flat-square&logo=github)](https://app.codecov.io/gh/foomo/dockprox)
 [![GitHub Downloads](https://img.shields.io/github/downloads/foomo/dockprox/total.svg?style=flat-square&logo=github)](https://github.com/foomo/dockprox/releases)
 [![Docker Pulls](https://img.shields.io/docker/pulls/foomo/dockprox.svg?style=flat-square&logo=docker)](https://hub.docker.com/r/foomo/dockprox)
