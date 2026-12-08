@@ -10,12 +10,8 @@ under `internal/`; public reusable code under `pkg/`. Docs site under `docs/` (B
 
 ## Toolchain
 
-Pinned via `.mise.toml` — run `mise install` (or `make .mise`) to provision:
-
-- Go 1.26+ (see `.golangci.yaml` `run.go`)
-- `bun` 1.3.13 (docs site)
-- `lefthook` 2.1.6 (git hooks)
-- `golangci-lint` 2.12.1
+Go, `bun` (docs site and menubar frontend), `lefthook` (git hooks), `golangci-lint` and `goreleaser` are pinned in
+`.mise.toml` (the single source of versions) — run `mise install` (or `make .mise`) to provision them.
 
 All Go builds use build tag `safe` (`-tags=safe`). Tests honor `GO_TEST_TAGS` env var.
 

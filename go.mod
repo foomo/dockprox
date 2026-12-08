@@ -1,6 +1,6 @@
 module github.com/foomo/dockprox
 
-go 1.27.4
+go 1.26.0
 
 // npm packages can ship .go files; keep them out of ./... and go mod tidy.
 ignore ./internal/menubar/frontend/node_modules
